@@ -1,8 +1,10 @@
 // BMM-BookMarkManager - 死链检测模块
 // 负责通过 HTTP 请求检测链接是否有效
 
+use std::net::IpAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
+use url::Url;
 
 /// 链接检测结果
 #[derive(Debug, Clone)]
@@ -35,10 +37,54 @@ impl LinkCheckResult {
     }
 }
 
+/// 检查 URL 是否安全（阻止 SSRF 攻击：内网地址、私有 IP）
+fn is_safe_url(url_str: &str) -> Result<(), String> {
+    let url = Url::parse(url_str).map_err(|_| "无效的 URL 格式".to_string())?;
+
+    // 只允许 http/https
+    match url.scheme() {
+        "http" | "https" => {}
+        _ => return Err(format!("不支持的协议: {}", url.scheme())),
+    }
+
+    // 检查主机名
+    if let Some(host) = url.host_str() {
+        // 如果是 IP 地址，检查是否为内网
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            match ip {
+                IpAddr::V4(ipv4) => {
+                    if ipv4.is_private()
+                        || ipv4.is_loopback()
+                        || ipv4.is_link_local()
+                        || ipv4.octets()[0] == 0
+                    {
+                        return Err("拒绝访问内网地址".to_string());
+                    }
+                }
+                IpAddr::V6(ipv6) => {
+                    if ipv6.is_loopback() || ipv6.is_unspecified() {
+                        return Err("拒绝访问内网地址".to_string());
+                    }
+                }
+            }
+        }
+
+        // 额外检查：阻止已知的内网域名
+        let blocked_domains = ["localhost", "local", "internal"];
+        if blocked_domains.iter().any(|&d| host.ends_with(d)) {
+            return Err("拒绝访问内网域名".to_string());
+        }
+    }
+
+    Ok(())
+}
+
 /// 可复用 HTTP 客户端的链接检测器
 #[derive(Clone)]
 pub struct LinkChecker {
     client: reqwest::Client,
+    #[cfg(test)]
+    skip_security_check: bool,
 }
 
 impl Default for LinkChecker {
@@ -53,11 +99,44 @@ impl LinkChecker {
             .timeout(Duration::from_secs(20))
             .build()
             .expect("failed to build HTTP client");
-        LinkChecker { client }
+        LinkChecker {
+            client,
+            #[cfg(test)]
+            skip_security_check: false,
+        }
+    }
+
+    #[cfg(test)]
+    fn new_for_test() -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .expect("failed to build HTTP client");
+        LinkChecker {
+            client,
+            skip_security_check: true,
+        }
     }
 
     /// 检测一个链接是否失效（先 HEAD，必要时降级 GET）
     pub async fn check(&self, url: &str) -> LinkCheckResult {
+        // 先验证 URL 安全性（防止 SSRF 攻击）
+        #[cfg(not(test))]
+        {
+            if let Err(e) = is_safe_url(url) {
+                return LinkCheckResult::dead(format!("安全检查失败: {}", e), None);
+            }
+        }
+
+        #[cfg(test)]
+        {
+            if !self.skip_security_check {
+                if let Err(e) = is_safe_url(url) {
+                    return LinkCheckResult::dead(format!("安全检查失败: {}", e), None);
+                }
+            }
+        }
+
         match self.client.head(url).send().await {
             Ok(response) => {
                 let code = response.status().as_u16();
@@ -135,7 +214,7 @@ mod http_tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     async fn check_url(url: String) -> LinkCheckResult {
-        LinkChecker::new().check(&url).await
+        LinkChecker::new_for_test().check(&url).await
     }
 
     #[tokio::test]
@@ -237,5 +316,80 @@ mod http_tests {
         let checker = LinkChecker::new();
         let r = checker.check("http://192.0.2.1:9/unreachable").await;
         assert!(r.is_dead);
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_block_private_ipv4() {
+        let checker = LinkChecker::new();
+
+        // 测试私有 IP 地址段
+        let r = checker.check("http://192.168.1.1").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+
+        let r = checker.check("http://10.0.0.1").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+
+        let r = checker.check("http://172.16.0.1").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+    }
+
+    #[tokio::test]
+    async fn test_block_loopback() {
+        let checker = LinkChecker::new();
+
+        let r = checker.check("http://127.0.0.1").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+
+        let r = checker.check("http://localhost").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+    }
+
+    #[tokio::test]
+    async fn test_block_internal_domains() {
+        let checker = LinkChecker::new();
+
+        let r = checker.check("http://internal.company.local").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+
+        let r = checker.check("http://service.internal").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("安全检查失败"));
+    }
+
+    #[tokio::test]
+    async fn test_block_file_protocol() {
+        let checker = LinkChecker::new();
+
+        let r = checker.check("file:///etc/passwd").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("不支持的协议"));
+    }
+
+    #[tokio::test]
+    async fn test_block_ftp_protocol() {
+        let checker = LinkChecker::new();
+
+        let r = checker.check("ftp://internal.server/file").await;
+        assert!(r.is_dead);
+        assert!(r.message.contains("不支持的协议"));
+    }
+
+    #[test]
+    fn test_allow_public_url() {
+        // 测试 is_safe_url 直接允许公网地址
+        assert!(is_safe_url("https://www.google.com").is_ok());
+        assert!(is_safe_url("http://example.com").is_ok());
+        assert!(is_safe_url("https://github.com/user/repo").is_ok());
     }
 }
