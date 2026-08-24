@@ -266,12 +266,12 @@ async fn start_scan(
             if !results.is_empty() {
                 let mut prog = SCAN_PROGRESS.lock().unwrap();
                 if let Some(ref mut p) = *prog {
-                    for item in &results {
-                        p.items.push(item.clone());
+                    for item in results {
                         p.checked += 1;
                         if item.is_dead {
                             p.dead_count += 1;
                         }
+                        p.items.push(item);
                     }
                 }
             }
