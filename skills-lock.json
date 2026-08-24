@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "skills": {
+    "check": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/check/SKILL.md",
+      "computedHash": "45ea15f12f10033e97bc775a9a0dba6742599f1922417bbbacecc91cd15dadc8"
+    },
+    "design": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/design/SKILL.md",
+      "computedHash": "e0104532237add49e5cf4c82d1d50d7dd424d10ff15674a37141f175ef42ddde"
+    },
+    "health": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/health/SKILL.md",
+      "computedHash": "c1dd619d5fc4ac1d1a41e6ef45d1578d3623b7242b3c286aa7c13eff66f6873b"
+    },
+    "hunt": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/hunt/SKILL.md",
+      "computedHash": "cb7540596f1f19b3b2aee846cc3372ece0d969c9d94e33df9d083c07a6a6eca6"
+    },
+    "learn": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/learn/SKILL.md",
+      "computedHash": "0a090709adf33a15b8bd4b89b4b661f3d0b5177b6ffbd95f481107bb3114e5ec"
+    },
+    "read": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/read/SKILL.md",
+      "computedHash": "e40a2d8d4ea6ca67fbd44e79e0402f422bb58d101cf09678722303cb62dd37ca"
+    },
+    "think": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/think/SKILL.md",
+      "computedHash": "57565fb039d1375cdef3b2d486c5b370e375c803b5e3fa90a953f023182e861d"
+    },
+    "write": {
+      "source": "tw93/Waza",
+      "sourceType": "github",
+      "skillPath": "skills/write/SKILL.md",
+      "computedHash": "c6a32f9b9b762e10c270a3316efdd1f4fd942298fcacbf2e67e45d9d03e563ed"
+    }
+  }
+}

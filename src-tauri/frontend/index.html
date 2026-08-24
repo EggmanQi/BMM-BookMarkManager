@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BMM 桌面调试</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1a1a2e; color: #e0e0e0; padding: 24px; min-height: 100vh;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 24px; margin-bottom: 8px; color: #00d4aa; }
+    .subtitle { color: #888; margin-bottom: 24px; font-size: 14px; }
+    .card {
+      background: #16213e; border-radius: 12px; padding: 20px;
+      margin-bottom: 16px; border: 1px solid #0f3460;
+    }
+    .card h2 { font-size: 16px; margin-bottom: 12px; color: #e94560; }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+    }
+    .card-header h2 { margin-bottom: 0; }
+
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .info-item { background: #1a1a3e; padding: 12px; border-radius: 8px; }
+    .info-item .label { font-size: 12px; color: #888; }
+    .info-item .value { font-size: 18px; font-weight: 600; margin-top: 4px; }
+
+    button {
+      background: #e94560; color: white; border: none; padding: 10px 24px;
+      border-radius: 8px; font-size: 14px; cursor: pointer; transition: background 0.2s;
+    }
+    button:hover { background: #c73a52; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #0f3460; }
+    button.secondary:hover { background: #1a4a8a; }
+    button.small { padding: 6px 14px; font-size: 12px; }
+
+    .controls { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    .controls label { font-size: 13px; color: #aaa; }
+    .controls input[type=number] {
+      background: #1a1a3e; border: 1px solid #0f3460; color: #e0e0e0;
+      padding: 8px 12px; border-radius: 6px; width: 80px; font-size: 14px;
+    }
+    .controls label.checkbox { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .controls input[type=checkbox] { accent-color: #e94560; }
+    .warn-text { color: #e94560; font-size: 12px; margin-top: 4px; }
+
+    /* 筛选条 */
+    .filter-bar {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding: 10px 14px; background: #1a1a3e; border-radius: 8px; margin-bottom: 12px;
+    }
+    .filter-bar select {
+      background: #16213e; border: 1px solid #0f3460; color: #e0e0e0;
+      padding: 5px 10px; border-radius: 5px; font-size: 12px; cursor: pointer;
+    }
+    .filter-bar select:focus { outline: none; border-color: #e94560; }
+    .filter-bar label { font-size: 12px; color: #888; }
+    .filter-bar .result-count { font-size: 12px; color: #555; margin-left: auto; }
+
+    /* 列表表格 */
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13px;
+    }
+    th {
+      text-align: left; padding: 8px 12px; border-bottom: 2px solid #0f3460;
+      color: #888; font-weight: 500; font-size: 12px;
+    }
+    td {
+      padding: 8px 12px; border-bottom: 1px solid #0f3460;
+      max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: #e0e0e0; }
+    th.sortable::after { content: ' ▾'; font-size: 10px; color: #555; }
+    .status-dead { color: #e94560; font-weight: 600; }
+    .status-alive { color: #00d4aa; }
+    .status-pending { color: #888; }
+    .url-cell { color: #5b8def; cursor: pointer; }
+    .url-cell:hover { text-decoration: underline; }
+    .empty-state { text-align: center; padding: 40px 20px; color: #666; }
+    .stats-row {
+      display: flex; gap: 16px; margin-top: 12px; font-size: 13px;
+    }
+    .stats-row .dead { color: #e94560; }
+    .stats-row .alive { color: #00d4aa; }
+    .stats-row .pending { color: #888; }
+    .stats-row .total { color: #aaa; }
+
+    /* 历史列表 */
+    .history-list { display: flex; flex-direction: column; gap: 6px; }
+    .history-item {
+      background: #1a1a3e; border-radius: 8px; padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      cursor: pointer; transition: background 0.15s; border: 1px solid transparent;
+    }
+    .history-item:hover { background: #222252; border-color: #0f3460; }
+    .history-item.active { border-color: #e94560; }
+    .history-item .left { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+    .history-item .time { font-size: 12px; color: #888; white-space: nowrap; }
+    .history-item .stats { display: flex; gap: 10px; font-size: 13px; }
+    .history-item .stats .dead { color: #e94560; }
+    .history-item .stats .alive { color: #00d4aa; }
+    .history-item .stats .total { color: #aaa; }
+    .history-item .badge {
+      font-size: 11px; background: #0f3460; padding: 2px 10px;
+      border-radius: 10px; color: #aaa; white-space: nowrap;
+    }
+
+    /* 详情视图切换 */
+    .detail-header {
+      display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
+    }
+    .detail-header h2 { margin-bottom: 0; }
+    .detail-header .sub {
+      font-size: 13px; color: #888; background: #1a1a3e; padding: 4px 12px; border-radius: 6px;
+    }
+    .back-btn { background: none; color: #5b8def; border: none; cursor: pointer; font-size: 14px; padding: 0; }
+    .back-btn:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>BMM BookMarkManager</h1>
+    <p class="subtitle">书签死链检测 - 桌面调试工具</p>
+
+    <!-- 书签信息 -->
+    <div class="card">
+      <h2>书签信息</h2>
+      <div class="info-grid">
+        <div class="info-item">
+          <div class="label">总书签数</div>
+          <div class="value" id="total-urls">-</div>
+        </div>
+        <div class="info-item">
+          <div class="label">文件路径</div>
+          <div class="value" id="file-path" style="font-size:12px;word-break:break-all">-</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 扫描控制 -->
+    <div class="card">
+      <h2>扫描控制</h2>
+      <div class="controls">
+        <label for="scan-count">扫描数量:</label>
+        <input type="number" id="scan-count" value="10" min="1" max="500">
+        <label class="checkbox">
+          <input type="checkbox" id="skip-checked" checked>
+          跳过已检测
+        </label>
+        <button id="scan-btn">启动扫描</button>
+        <button id="scan-all-btn" class="secondary">扫描全部</button>
+        <span id="scan-status" style="font-size:13px;color:#888;margin-left:8px;"></span>
+      </div>
+      <div id="warn-text" class="warn-text" style="display:none"></div>
+    </div>
+
+    <!-- 书签列表（聚合视图，默认显示） -->
+    <div class="card" id="list-card">
+      <div id="list-header-default">
+        <h2 id="list-title">书签列表</h2>
+      </div>
+      <div id="list-header-detail" style="display:none">
+        <div class="detail-header">
+          <button class="back-btn" id="back-to-list">← 返回书签列表</button>
+          <h2>历史详情</h2>
+          <span class="sub" id="detail-sub"></span>
+        </div>
+      </div>
+      <div class="filter-bar" id="list-filter-bar">
+        <label>状态:</label>
+        <select id="list-filter-status">
+          <option value="all">全部</option>
+          <option value="dead">失效</option>
+          <option value="alive">有效</option>
+          <option value="pending">未检测</option>
+        </select>
+        <label>排序:</label>
+        <select id="list-filter-sort">
+          <option value="scan-desc">最近检测</option>
+          <option value="scan-asc">最早检测</option>
+          <option value="name">名称 A-Z</option>
+          <option value="dead-first">失效优先</option>
+        </select>
+        <span class="result-count" id="list-filter-count"></span>
+      </div>
+      <div id="list-area">
+        <div class="empty-state">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 历史记录 -->
+    <div class="card">
+      <div class="card-header">
+        <h2>扫描历史</h2>
+        <button id="clear-history-btn" class="small secondary" style="display:none">清除历史</button>
+      </div>
+      <div class="filter-bar" id="history-filter-bar" style="display:none">
+        <label>时间:</label>
+        <select id="filter-time">
+          <option value="all">全部</option>
+          <option value="today">今天</option>
+          <option value="7d">最近 7 天</option>
+          <option value="30d">最近 30 天</option>
+        </select>
+        <label>状态:</label>
+        <select id="filter-status">
+          <option value="all">全部</option>
+          <option value="has-dead">有失效</option>
+          <option value="all-alive">全部有效</option>
+        </select>
+        <label>排序:</label>
+        <select id="filter-sort">
+          <option value="newest">最近优先</option>
+          <option value="oldest">最早优先</option>
+        </select>
+        <span class="result-count" id="filter-count"></span>
+      </div>
+      <div id="history-area">
+        <div class="empty-state">暂无扫描历史</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function invoke(cmd, args) {
+      if (window.__TAURI_INTERNALS__) return window.__TAURI_INTERNALS__.invoke(cmd, args);
+      return Promise.reject(new Error('Tauri API not available'));
+    }
+
+    // ── DOM ──
+    const totalUrlsEl = document.getElementById('total-urls');
+    const filePathEl = document.getElementById('file-path');
+    const scanBtn = document.getElementById('scan-btn');
+    const scanAllBtn = document.getElementById('scan-all-btn');
+    const scanCount = document.getElementById('scan-count');
+    const skipChecked = document.getElementById('skip-checked');
+    const scanStatus = document.getElementById('scan-status');
+    const warnText = document.getElementById('warn-text');
+
+    // list view
+    const listArea = document.getElementById('list-area');
+    const listTitle = document.getElementById('list-title');
+    const listHeaderDefault = document.getElementById('list-header-default');
+    const listHeaderDetail = document.getElementById('list-header-detail');
+    const listFilterBar = document.getElementById('list-filter-bar');
+    const listFilterStatus = document.getElementById('list-filter-status');
+    const listFilterSort = document.getElementById('list-filter-sort');
+    const listFilterCount = document.getElementById('list-filter-count');
+    const detailSub = document.getElementById('detail-sub');
+    const backBtn = document.getElementById('back-to-list');
+
+    // history
+    const historyArea = document.getElementById('history-area');
+    const clearHistoryBtn = document.getElementById('clear-history-btn');
+    const historyFilterBar = document.getElementById('history-filter-bar');
+    const filterTime = document.getElementById('filter-time');
+    const filterStatus = document.getElementById('filter-status');
+    const filterSort = document.getElementById('filter-sort');
+    const filterCount = document.getElementById('filter-count');
+
+    // ── 书签信息 ──
+    async function loadBookmarksInfo() {
+      try {
+        const info = await invoke('get_bookmarks_info');
+        totalUrlsEl.textContent = info.total_urls;
+        filePathEl.textContent = info.file_exists ? info.file_path : '文件不存在';
+        if (!info.file_exists) filePathEl.style.color = '#e94560';
+      } catch (err) {
+        totalUrlsEl.textContent = '✕';
+        filePathEl.textContent = err;
+      }
+    }
+
+    // ── 时间格式化 ──
+    function fmtTime(unixSec) {
+      if (!unixSec) return '-';
+      const d = new Date(unixSec * 1000);
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    function fmtDuration(sec) {
+      if (sec < 60) return `${sec}秒`;
+      return `${Math.floor(sec / 60)}分${sec % 60}秒`;
+    }
+
+    // ── 书签列表（聚合视图） ──
+    let allBookmarks = [];
+
+    function applyBookmarkFilters() {
+      let list = [...allBookmarks];
+      const status = listFilterStatus.value;
+      if (status === 'dead') list = list.filter(b => b.is_dead === true);
+      else if (status === 'alive') list = list.filter(b => b.is_dead === false);
+      else if (status === 'pending') list = list.filter(b => b.is_dead === null);
+
+      const sort = listFilterSort.value;
+      list.sort((a, b) => {
+        if (sort === 'name') return a.name.localeCompare(b.name, 'zh');
+        if (sort === 'dead-first') return (a.is_dead === true ? 0 : 1) - (b.is_dead === true ? 0 : 1);
+        if (sort === 'scan-asc') return (a.last_scanned || 0) - (b.last_scanned || 0);
+        // scan-desc (default)
+        return (b.last_scanned || 0) - (a.last_scanned || 0);
+      });
+      return list;
+    }
+
+    function renderBookmarkList() {
+      const filtered = applyBookmarkFilters();
+      listFilterCount.textContent = `显示 ${filtered.length} / 共 ${allBookmarks.length} 条`;
+
+      if (!filtered.length) {
+        listArea.innerHTML = '<div class="empty-state">没有匹配的书签</div>';
+        return;
+      }
+
+      const dead = filtered.filter(b => b.is_dead === true).length;
+      const alive = filtered.filter(b => b.is_dead === false).length;
+      const pending = filtered.filter(b => b.is_dead === null).length;
+
+      let html = `<table>
+        <thead><tr>
+          <th class="sortable" data-sort="name">名称</th>
+          <th>URL</th>
+          <th class="sortable" data-sort="status">状态</th>
+          <th>状态码</th>
+          <th class="sortable" data-sort="scan">最近检测</th>
+        </tr></thead><tbody>`;
+
+      filtered.forEach(b => {
+        let statusCls, icon, statusText;
+        if (b.is_dead === true) { statusCls = 'status-dead'; icon = '❌'; statusText = '失效'; }
+        else if (b.is_dead === false) { statusCls = 'status-alive'; icon = '✅'; statusText = '有效'; }
+        else { statusCls = 'status-pending'; icon = '⏳'; statusText = '未检测'; }
+
+        const code = b.status_code !== null && b.status_code !== undefined ? b.status_code : '-';
+        html += `<tr>
+          <td title="${b.name}">${b.name}</td>
+          <td class="url-cell" title="${b.url}">${b.url}</td>
+          <td class="${statusCls}">${icon} ${statusText}</td>
+          <td>${code}</td>
+          <td>${fmtTime(b.last_scanned)}</td>
+        </tr>`;
+      });
+
+      html += '</tbody></table>';
+      html += `<div class="stats-row">
+        <span class="total">共 ${filtered.length} 条</span>
+        <span class="alive">有效 ${alive}</span>
+        <span class="dead">失效 ${dead}</span>
+        <span class="pending">未检测 ${pending}</span>
+      </div>`;
+      listArea.innerHTML = html;
+
+      // 点击 URL 复制
+      listArea.querySelectorAll('.url-cell').forEach(el => {
+        el.addEventListener('click', () => navigator.clipboard.writeText(el.textContent).catch(() => {}));
+      });
+    }
+
+    async function loadBookmarkList() {
+      showListView();
+      try {
+        allBookmarks = await invoke('get_aggregated_bookmarks');
+        renderBookmarkList();
+      } catch (err) {
+        listArea.innerHTML = `<div class="error-state">❌ ${err}</div>`;
+      }
+    }
+
+    function showListView() {
+      listHeaderDefault.style.display = 'block';
+      listHeaderDetail.style.display = 'none';
+      listFilterBar.style.display = 'flex';
+    }
+
+    function showDetailView(entry) {
+      listHeaderDefault.style.display = 'none';
+      listHeaderDetail.style.display = 'block';
+      listFilterBar.style.display = 'none';
+      detailSub.textContent = fmtTime(entry.timestamp) + ` · ${entry.checked} 个链接 · 用时 ${fmtDuration(entry.elapsed_secs || 0)}`;
+      // 复用当前区域渲染历史详情
+      renderHistoryDetail(entry);
+    }
+
+    function renderHistoryDetail(entry) {
+      if (!entry || !entry.items || !entry.items.length) {
+        listArea.innerHTML = '<div class="empty-state">没有数据</div>';
+        return;
+      }
+      let html = `<table>
+        <thead><tr><th>#</th><th>名称</th><th>URL</th><th>状态</th><th>状态码</th></tr></thead><tbody>`;
+      entry.items.forEach((item, i) => {
+        const cls = item.is_dead ? 'status-dead' : 'status-alive';
+        const icon = item.is_dead ? '❌' : '✅';
+        const code = item.status_code !== null ? item.status_code : '-';
+        html += `<tr><td>${i+1}</td>
+          <td title="${item.name}">${item.name}</td>
+          <td class="url-cell" title="${item.url}">${item.url}</td>
+          <td class="${cls}">${icon} ${item.is_dead ? '失效' : '有效'}</td>
+          <td>${code}</td></tr>`;
+      });
+      html += '</tbody></table>';
+      const alive = entry.checked - entry.dead_count;
+      html += `<div class="stats-row">
+        <span class="total">总书签: ${entry.total}</span>
+        <span>已检测: ${entry.checked}</span>
+        <span class="dead">失效: ${entry.dead_count}</span>
+        <span class="alive">有效: ${alive}</span>
+        ${entry.checked > 0 ? `<span>健康率: ${(alive/entry.checked*100).toFixed(1)}%</span>` : ''}
+      </div>`;
+      listArea.innerHTML = html;
+      listArea.querySelectorAll('.url-cell').forEach(el => {
+        el.addEventListener('click', () => navigator.clipboard.writeText(el.textContent).catch(() => {}));
+      });
+    }
+
+    backBtn.addEventListener('click', () => {
+      showListView();
+      renderBookmarkList();
+      // 取消历史高亮
+      renderHistory();
+    });
+
+    // ── 扫描历史 ──
+    let historyData = [];
+
+    function getFilteredHistory() {
+      const now = Date.now() / 1000;
+      const timeMap = { today: now - 86400, '7d': now - 7*86400, '30d': now - 30*86400, all: 0 };
+      const timeMin = timeMap[filterTime.value] || 0;
+      let list = historyData.filter(e => {
+        if (timeMin > 0 && e.timestamp < timeMin) return false;
+        if (filterStatus.value === 'has-dead' && e.dead_count === 0) return false;
+        if (filterStatus.value === 'all-alive' && e.dead_count > 0) return false;
+        return true;
+      });
+      list.sort((a, b) => filterSort.value === 'newest' ? b.timestamp - a.timestamp : a.timestamp - b.timestamp);
+      return list;
+    }
+
+    function renderHistory(activeId) {
+      const filtered = getFilteredHistory();
+      if (!historyData.length) {
+        historyArea.innerHTML = '<div class="empty-state">暂无扫描历史</div>';
+        historyFilterBar.style.display = 'none';
+        clearHistoryBtn.style.display = 'none';
+        return;
+      }
+      historyFilterBar.style.display = 'flex';
+      clearHistoryBtn.style.display = 'inline-block';
+      filterCount.textContent = filtered.length < historyData.length
+        ? `显示 ${filtered.length} / 共 ${historyData.length} 条`
+        : `共 ${historyData.length} 条`;
+
+      if (!filtered.length) {
+        historyArea.innerHTML = '<div class="empty-state">没有匹配的记录</div>';
+        return;
+      }
+
+      let html = '<div class="history-list">';
+      filtered.forEach(entry => {
+        const alive = entry.checked - entry.dead_count;
+        const pct = entry.checked > 0 ? (alive / entry.checked * 100).toFixed(1) : '100.0';
+        const isActive = entry.id === activeId;
+        const icon = entry.dead_count === 0 ? '✅' : (entry.dead_count === entry.checked ? '❌' : '⚠️');
+        html += `<div class="history-item ${isActive ? 'active' : ''}" data-id="${entry.id}">
+          <div class="left">
+            <span class="time">${icon} ${fmtTime(entry.timestamp)}</span>
+            <span class="stats">
+              <span class="total">${entry.checked} 个</span>
+              <span class="dead">✕ ${entry.dead_count}</span>
+              <span class="alive">✓ ${alive}</span>
+            </span>
+          </div>
+          <span class="badge">${pct}% · ${fmtDuration(entry.elapsed_secs || 0)}</span>
+        </div>`;
+      });
+      html += '</div>';
+      historyArea.innerHTML = html;
+
+      historyArea.querySelectorAll('.history-item').forEach(el => {
+        el.addEventListener('click', async () => {
+          const id = parseInt(el.dataset.id);
+          try {
+            const detail = await invoke('get_scan_history_detail', { id });
+            if (detail) {
+              showDetailView(detail);
+              renderHistory(id);
+            }
+          } catch (_) {}
+        });
+      });
+    }
+
+    async function loadHistory() {
+      try {
+        historyData = await invoke('get_scan_history');
+        renderHistory();
+      } catch (_) {}
+    }
+
+    // ── 启动扫描 ──
+    async function startScan(count) {
+      warnText.style.display = 'none';
+      scanBtn.disabled = true;
+      scanAllBtn.disabled = true;
+      scanStatus.textContent = '⏳ 正在启动扫描...';
+
+      if (count > 200) {
+        warnText.textContent = `⚠️ 检测 ${count} 个链接可能需要较长时间`;
+        warnText.style.display = 'block';
+      }
+
+      try {
+        await invoke('start_scan', { count, skipScanned: skipChecked.checked });
+        scanStatus.textContent = '✅ 扫描窗口已打开';
+      } catch (err) {
+        scanStatus.textContent = '❌ ' + err;
+        if (!err.includes('正在进行')) {
+          listArea.innerHTML = `<div class="error-state">❌ ${err}</div>`;
+        }
+      } finally {
+        scanBtn.disabled = false;
+        scanAllBtn.disabled = false;
+      }
+
+      const checkDone = setInterval(async () => {
+        try {
+          const prog = await invoke('get_scan_progress');
+          if (!prog || !prog.is_running) {
+            clearInterval(checkDone);
+            await loadHistory();
+            await loadBookmarkList();
+            scanStatus.textContent = '已完成，书签列表已更新';
+          }
+        } catch (_) {}
+      }, 1000);
+    }
+
+    // ── 事件绑定 ──
+    scanBtn.addEventListener('click', () => startScan(parseInt(scanCount.value) || 10));
+    scanAllBtn.addEventListener('click', async () => {
+      try { const info = await invoke('get_bookmarks_info'); startScan(info.total_urls); }
+      catch (err) { listArea.innerHTML = `<div class="error-state">❌ ${err}</div>`; }
+    });
+
+    // 列表筛选
+    [listFilterStatus, listFilterSort].forEach(el => {
+      el.addEventListener('change', renderBookmarkList);
+    });
+
+    // 历史筛选
+    [filterTime, filterStatus, filterSort].forEach(el => {
+      el.addEventListener('change', () => renderHistory());
+    });
+
+    clearHistoryBtn.addEventListener('click', async () => {
+      await invoke('clear_scan_history');
+      historyData = [];
+      renderHistory();
+    });
+
+    // ── 初始化 ──
+    loadBookmarksInfo();
+    loadBookmarkList();
+    loadHistory();
+  </script>
+</body>
+</html>

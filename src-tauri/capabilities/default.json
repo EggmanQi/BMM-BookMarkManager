@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
+  "identifier": "default",
+  "description": "Capability for main window and scan popup",
+  "windows": ["main", "scan-popup"],
+  "permissions": [
+    "core:default"
+  ]
+}

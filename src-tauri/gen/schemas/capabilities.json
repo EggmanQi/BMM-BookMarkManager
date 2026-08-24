@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Capability for main window and scan popup","local":true,"windows":["main","scan-popup"],"permissions":["core:default"]}}

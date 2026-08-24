@@ -1,0 +1,20 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "2"
+
+[package]
+name = "mark-marker-mm"
+version = "0.2.0"
+edition = "2021"
+description = "A minimal macOS bookmark manager to clean up dead links"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "5.0"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

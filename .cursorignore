@@ -1,0 +1,62 @@
+# Cursor: exclude from AI context and indexing (gitignore syntax)
+# https://cursor.com/docs/reference/ignore-file
+
+# --- Rust / Cargo ---
+target/
+**/*.rmeta
+Cargo.lock
+
+# --- OS & editor ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.claude/
+
+# --- Dependencies & build (if you add a frontend later) ---
+node_modules/
+dist/
+build/
+out/
+.next/
+.venv/
+__pycache__/
+
+# --- Large / binary (avoid pulling into chat context) ---
+*.pdf
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+*.dmg
+*.iso
+*.exe
+*.dll
+*.so
+*.dylib
+*.bin
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Logs & temp ---
+*.log
+*.tmp
+*.bak
+logs/
+tmp/
+
+# --- Bookmark exports (if you copy Chrome Bookmarks into the repo for testing) ---
+Bookmarks
+Bookmarks.bak
+**/Bookmarks
+**/Bookmarks.bak
+exports/
+data/
+
+# --- Agent skill bundles (optional: remove these 3 lines if you want @.agents in chat) ---
+.agents/

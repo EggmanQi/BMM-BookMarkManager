@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>扫描进度</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 16px;
+      height: 100vh;
+      display: flex; flex-direction: column;
+    }
+    h1 { font-size: 18px; color: #00d4aa; margin-bottom: 8px; }
+    .status-bar {
+      display: flex; gap: 16px; font-size: 13px; padding: 10px 14px;
+      background: #16213e; border-radius: 8px; margin-bottom: 12px; align-items: center;
+    }
+    .status-bar .stat { display: flex; gap: 4px; }
+    .status-bar .stat .n { font-weight: 600; }
+    .status-bar .dead { color: #e94560; }
+    .status-bar .alive { color: #00d4aa; }
+    .status-bar .total { color: #aaa; }
+    .status-bar .elapsed { color: #888; margin-left: auto; }
+
+    .progress-track {
+      width: 100%; height: 4px; background: #0f3460; border-radius: 2px; margin-bottom: 12px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; background: #e94560; border-radius: 2px; transition: width 0.3s;
+    }
+
+    .scan-list { flex: 1; overflow-y: auto; }
+    .scan-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 2px;
+    }
+    .scan-item.pending { background: #1a1a3e; color: #555; }
+    .scan-item.running { background: #1a254a; color: #8ab; border-left: 2px solid #5b8def; }
+    .scan-item.done-alive { background: #1a2a2e; color: #aaa; }
+    .scan-item.done-dead { background: #2a1a2e; color: #e94560; }
+    .scan-item .idx { color: #555; min-width: 28px; }
+    .scan-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scan-item .url { color: #5b8def; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scan-item .result { min-width: 60px; text-align: right; }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    button {
+      background: #e94560; color: white; border: none; padding: 8px 20px;
+      border-radius: 6px; font-size: 13px; cursor: pointer; transition: background 0.2s;
+    }
+    button:hover { background: #c73a52; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #0f3460; }
+    button.secondary:hover { background: #1a4a8a; }
+    .done-msg { text-align: center; color: #00d4aa; font-size: 14px; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <h1>书签死链扫描</h1>
+
+  <div class="status-bar">
+    <span class="stat total">共 <span class="n" id="lbl-total">0</span> 个</span>
+    <span class="stat alive">✓ <span class="n" id="lbl-alive">0</span></span>
+    <span class="stat dead">✕ <span class="n" id="lbl-dead">0</span></span>
+    <span class="elapsed" id="lbl-elapsed">00:00</span>
+  </div>
+
+  <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+
+  <div class="scan-list" id="scan-list"></div>
+
+  <div class="btn-row">
+    <button id="cancel-btn">取消扫描</button>
+    <button id="close-btn" class="secondary" style="display:none">关闭</button>
+  </div>
+
+  <script>
+    function invoke(cmd, args) {
+      if (window.__TAURI_INTERNALS__) return window.__TAURI_INTERNALS__.invoke(cmd, args);
+      return Promise.reject(new Error('Tauri API not available'));
+    }
+
+    const scanList = document.getElementById('scan-list');
+    const lblTotal = document.getElementById('lbl-total');
+    const lblAlive = document.getElementById('lbl-alive');
+    const lblDead = document.getElementById('lbl-dead');
+    const lblElapsed = document.getElementById('lbl-elapsed');
+    const progressFill = document.getElementById('progress-fill');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const closeBtn = document.getElementById('close-btn');
+
+    let pollTimer = null;
+    let elapsedTimer = null;
+    let startTime = Date.now();
+
+    // 初始化列表占位
+    function initList(count) {
+      let html = '';
+      for (let i = 0; i < count; i++) {
+        html += `<div class="scan-item pending" data-idx="${i}">
+          <span class="idx">#${i + 1}</span>
+          <span class="name">等待中...</span>
+          <span class="result"></span>
+        </div>`;
+      }
+      scanList.innerHTML = html;
+    }
+
+    function fmtTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function updateElapsed() {
+      lblElapsed.textContent = fmtTime(Math.floor((Date.now() - startTime) / 1000));
+    }
+
+    // 轮询更新
+    async function poll() {
+      try {
+        const prog = await invoke('get_scan_progress');
+        if (!prog) return;
+
+        lblTotal.textContent = prog.total;
+        const alive = prog.checked - prog.dead_count;
+        lblAlive.textContent = alive;
+        lblDead.textContent = prog.dead_count;
+        const pct = prog.total > 0 ? (prog.checked / prog.total * 100) : 0;
+        progressFill.style.width = pct + '%';
+
+        // 更新列表项
+        const items = scanList.children;
+        for (let i = 0; i < prog.total && i < items.length; i++) {
+          const el = items[i];
+          if (i < prog.items.length) {
+            const item = prog.items[i];
+            el.className = `scan-item ${item.is_dead ? 'done-dead' : 'done-alive'}`;
+            el.innerHTML = `<span class="idx">#${i + 1}</span>
+              <span class="name" title="${item.name}">${item.name}</span>
+              <span class="url" title="${item.url}">${item.url}</span>
+              <span class="result">${item.is_dead ? '❌ 失效' : '✅ 有效'}</span>`;
+          } else if (i === prog.current_index - 1 || (i >= prog.checked && i < prog.checked + 5)) {
+            el.className = 'scan-item running';
+            el.innerHTML = `<span class="idx">#${i + 1}</span>
+              <span class="name">${i === prog.current_index - 1 ? prog.current_name : '等待中...'}</span>
+              <span class="result">⏳</span>`;
+          } else {
+            el.className = 'scan-item pending';
+            el.innerHTML = `<span class="idx">#${i + 1}</span>
+              <span class="name">等待中...</span>
+              <span class="result"></span>`;
+          }
+        }
+
+        if (!prog.is_running) {
+          stopPolling();
+          cancelBtn.style.display = 'none';
+          closeBtn.style.display = 'inline-block';
+          // 额外再更新一次确保所有数据到位
+          await refreshOnce();
+        }
+      } catch (err) {
+        console.error('poll error', err);
+      }
+    }
+
+    async function refreshOnce() {
+      const prog = await invoke('get_scan_progress');
+      if (!prog) return;
+      lblTotal.textContent = prog.total;
+      lblAlive.textContent = prog.checked - prog.dead_count;
+      lblDead.textContent = prog.dead_count;
+      progressFill.style.width = prog.total > 0 ? (prog.checked / prog.total * 100) + '%' : '0%';
+      const items = scanList.children;
+      for (let i = 0; i < prog.items.length && i < items.length; i++) {
+        const item = prog.items[i];
+        const el = items[i];
+        el.className = `scan-item ${item.is_dead ? 'done-dead' : 'done-alive'}`;
+        el.innerHTML = `<span class="idx">#${i + 1}</span>
+          <span class="name" title="${item.name}">${item.name}</span>
+          <span class="url" title="${item.url}">${item.url}</span>
+          <span class="result">${item.is_dead ? '❌ 失效' : '✅ 有效'}</span>`;
+      }
+    }
+
+    function startPolling() {
+      pollTimer = setInterval(poll, 250);
+      elapsedTimer = setInterval(updateElapsed, 1000);
+    }
+
+    function stopPolling() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+    }
+
+    cancelBtn.addEventListener('click', () => {
+      invoke('abort_scan');
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = '正在取消...';
+    });
+
+    closeBtn.addEventListener('click', () => {
+      stopPolling();
+      invoke('close_popup');
+    });
+
+    // 启动时获取初始状态并设定列表
+    (async () => {
+      try {
+        const prog = await invoke('get_scan_progress');
+        if (prog) {
+          lblTotal.textContent = prog.total;
+          initList(prog.total);
+          startTime = Date.now();
+          startPolling();
+        }
+      } catch (e) {
+        scanList.innerHTML = `<div class="done-msg">加载失败: ${e}</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>
