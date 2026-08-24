@@ -7,7 +7,8 @@ use mark_marker_mm::{
     cli::CliDisplay,
 };
 
-fn main() {
+#[tokio::main]
+async fn main() {
     CliDisplay::print_header();
 
     // 1. 找到 Chrome 书签文件的位置
@@ -38,7 +39,7 @@ fn main() {
         print!("  {}: 检测中... {}", i + 1, name);
         std::io::Write::flush(&mut std::io::stdout()).unwrap();
 
-        let result = checker.check(url);
+        let result = checker.check(url).await;
         if result.is_dead {
             dead_links.push((name.clone(), url.clone(), result.message.clone()));
         }

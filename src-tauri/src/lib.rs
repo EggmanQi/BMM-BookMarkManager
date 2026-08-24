@@ -207,54 +207,54 @@ async fn start_scan(
     .build()
     .map_err(|e| format!("创建弹窗失败: {}", e))?;
 
-    // 后台线程执行扫描
+    // 后台异步任务执行扫描
     let concurrency = 5;
     let start_time = std::time::Instant::now();
 
     let checker = LinkChecker::new();
-    std::thread::spawn(move || {
+    tokio::spawn(async move {
         for chunk in sample.chunks(concurrency) {
             if SCAN_ABORT.load(Ordering::SeqCst) {
                 break;
             }
 
             // 并发检测当前批次
-            let results: Vec<ScanItem> = std::thread::scope(|s| {
-                let mut handles = Vec::with_capacity(chunk.len());
-                let checker = checker.clone();
-                for (idx_offset, (name, url)) in chunk.iter().enumerate() {
-                    // 更新正在检测的索引
-                    {
-                        let mut prog = SCAN_PROGRESS.lock().unwrap();
-                        if let Some(ref mut p) = *prog {
-                            p.current_index = p.checked + idx_offset + 1;
-                            p.current_name.clone_from(name);
-                        }
+            let mut tasks = Vec::with_capacity(chunk.len());
+            for (idx_offset, (name, url)) in chunk.iter().enumerate() {
+                // 更新正在检测的索引
+                {
+                    let mut prog = SCAN_PROGRESS.lock().unwrap();
+                    if let Some(ref mut p) = *prog {
+                        p.current_index = p.checked + idx_offset + 1;
+                        p.current_name.clone_from(name);
                     }
-
-                    let name = name.clone();
-                    let url = url.clone();
-                    let checker = checker.clone();
-                    handles.push(s.spawn(move || {
-                        if SCAN_ABORT.load(Ordering::SeqCst) {
-                            return None;
-                        }
-                        let r = checker.check(&url);
-                        Some(ScanItem {
-                            name,
-                            url,
-                            status: r.message,
-                            is_dead: r.is_dead,
-                            status_code: r.status_code,
-                        })
-                    }));
                 }
 
-                handles
-                    .into_iter()
-                    .filter_map(|h| h.join().ok().flatten())
-                    .collect()
-            });
+                let name = name.clone();
+                let url = url.clone();
+                let checker = checker.clone();
+
+                tasks.push(tokio::spawn(async move {
+                    if SCAN_ABORT.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    let r = checker.check(&url).await;
+                    Some(ScanItem {
+                        name,
+                        url,
+                        status: r.message,
+                        is_dead: r.is_dead,
+                        status_code: r.status_code,
+                    })
+                }));
+            }
+
+            // 等待所有任务完成
+            let results: Vec<ScanItem> = futures::future::join_all(tasks)
+                .await
+                .into_iter()
+                .filter_map(|r| r.ok().flatten())
+                .collect();
 
             // 将批次结果写入全局状态
             if !results.is_empty() {
