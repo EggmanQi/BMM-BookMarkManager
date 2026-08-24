@@ -175,7 +175,7 @@ async fn start_scan(
     let (sample, skipped) =
         filter_bookmarks_for_scan(all_urls, &history, skip_scanned, count)?;
     if skipped > 0 {
-        println!("跳过了 {} 个已检测且有效的链接", skipped);
+        tracing::info!("跳过了 {} 个已检测且有效的链接", skipped);
     }
 
     let total = sample.len();
@@ -419,6 +419,16 @@ fn clear_scan_history() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 初始化 tracing 日志系统
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    tracing::info!("BMM BookMarkManager Desktop 启动");
+
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_bookmarks_info,

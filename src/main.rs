@@ -9,6 +9,15 @@ use mark_marker_mm::{
 
 #[tokio::main]
 async fn main() {
+    // 初始化 tracing 日志系统
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    tracing::info!("BMM BookMarkManager 启动");
     CliDisplay::print_header();
 
     // 1. 找到 Chrome 书签文件的位置
@@ -16,11 +25,11 @@ async fn main() {
     CliDisplay::print_bookmarks_path(&bookmarks_path);
 
     // 2. 读取并解析书签文件
-    println!("正在读取并解析书签文件...");
+    tracing::info!("正在读取并解析书签文件");
     let bookmarks = match read_chrome_bookmarks(&bookmarks_path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("读取书签失败: {}", e);
+            tracing::error!("读取书签失败: {}", e);
             return;
         }
     };
