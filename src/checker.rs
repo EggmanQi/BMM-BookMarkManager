@@ -95,8 +95,13 @@ impl Default for LinkChecker {
 
 impl LinkChecker {
     pub fn new() -> Self {
+        let config = crate::config::Config::new();
+        Self::with_config(&config)
+    }
+
+    pub fn with_config(config: &crate::config::Config) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
+            .timeout(config.http_timeout)
             .build()
             .expect("failed to build HTTP client");
         LinkChecker {
@@ -108,8 +113,9 @@ impl LinkChecker {
 
     #[cfg(test)]
     fn new_for_test() -> Self {
+        let config = crate::config::Config::new();
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
+            .timeout(config.http_timeout)
             .build()
             .expect("failed to build HTTP client");
         LinkChecker {

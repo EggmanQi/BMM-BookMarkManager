@@ -5,6 +5,7 @@ use mark_marker_mm::{
     bookmarks::{extract_all_urls, get_chrome_bookmarks_path, read_chrome_bookmarks},
     checker::LinkChecker,
     cli::CliDisplay,
+    Config,
 };
 
 #[tokio::main]
@@ -18,6 +19,10 @@ async fn main() {
         .init();
 
     tracing::info!("BMM BookMarkManager 启动");
+
+    // 加载配置
+    let config = Config::from_env();
+
     CliDisplay::print_header();
 
     // 1. 找到 Chrome 书签文件的位置
@@ -38,11 +43,12 @@ async fn main() {
     let urls = extract_all_urls(&bookmarks);
     CliDisplay::print_total_urls(urls.len());
 
-    // 4. 扫描前 10 个链接
-    CliDisplay::print_scan_start(10);
-    let sample_urls: Vec<_> = urls.iter().take(10).collect();
+    // 4. 扫描链接（使用配置的样本数）
+    let sample_size = config.cli_sample_size;
+    CliDisplay::print_scan_start(sample_size);
+    let sample_urls: Vec<_> = urls.iter().take(sample_size).collect();
     let mut dead_links: Vec<(String, String, String)> = Vec::new();
-    let checker = LinkChecker::new();
+    let checker = LinkChecker::with_config(&config);
 
     for (i, (name, url)) in sample_urls.iter().enumerate() {
         print!("  {}: 检测中... {}", i + 1, name);

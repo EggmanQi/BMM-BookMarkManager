@@ -65,7 +65,11 @@ static SCAN_ABORT: AtomicBool = AtomicBool::new(false);
 
 // ── 历史记录持久化 ────────────────────────────────────
 
-const MAX_HISTORY: usize = 20;
+use mark_marker_mm::Config;
+
+fn get_config() -> Config {
+    Config::from_env()
+}
 
 fn history_dir() -> PathBuf {
     let mut path = PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -99,6 +103,7 @@ fn save_history(entries: &[HistoryEntry]) {
 }
 
 fn add_history_entry(result: &ScanResult, elapsed_secs: u64) {
+    let config = get_config();
     let mut entries = load_history();
     let id = entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
     let timestamp = std::time::SystemTime::now()
@@ -119,8 +124,8 @@ fn add_history_entry(result: &ScanResult, elapsed_secs: u64) {
         },
     );
 
-    if entries.len() > MAX_HISTORY {
-        entries.truncate(MAX_HISTORY);
+    if entries.len() > config.max_history_entries {
+        entries.truncate(config.max_history_entries);
     }
     save_history(&entries);
 }
@@ -208,10 +213,11 @@ async fn start_scan(
     .map_err(|e| format!("创建弹窗失败: {}", e))?;
 
     // 后台异步任务执行扫描
-    let concurrency = 5;
+    let config = get_config();
+    let concurrency = config.desktop_concurrency;
     let start_time = std::time::Instant::now();
 
-    let checker = LinkChecker::new();
+    let checker = LinkChecker::with_config(&config);
     tokio::spawn(async move {
         for chunk in sample.chunks(concurrency) {
             if SCAN_ABORT.load(Ordering::SeqCst) {
