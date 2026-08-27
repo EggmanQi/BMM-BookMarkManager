@@ -3,148 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BMM 桌面调试</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #1a1a2e; color: #e0e0e0; padding: 24px; min-height: 100vh;
-    }
-    .container { max-width: 960px; margin: 0 auto; }
-    h1 { font-size: 24px; margin-bottom: 8px; color: #00d4aa; }
-    .subtitle { color: #888; margin-bottom: 24px; font-size: 14px; }
-    .card {
-      background: #16213e; border-radius: 12px; padding: 20px;
-      margin-bottom: 16px; border: 1px solid #0f3460;
-    }
-    .card h2 { font-size: 16px; margin-bottom: 12px; color: #e94560; }
-    .card-header {
-      display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
-    }
-    .card-header h2 { margin-bottom: 0; }
-
-    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .info-item { background: #1a1a3e; padding: 12px; border-radius: 8px; }
-    .info-item .label { font-size: 12px; color: #888; }
-    .info-item .value { font-size: 18px; font-weight: 600; margin-top: 4px; }
-
-    button {
-      background: #e94560; color: white; border: none; padding: 10px 24px;
-      border-radius: 8px; font-size: 14px; cursor: pointer; transition: background 0.2s;
-    }
-    button:hover { background: #c73a52; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.secondary { background: #0f3460; }
-    button.secondary:hover { background: #1a4a8a; }
-    button.small { padding: 6px 14px; font-size: 12px; }
-
-    .controls { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
-    .controls label { font-size: 13px; color: #aaa; }
-    .controls input[type=number] {
-      background: #1a1a3e; border: 1px solid #0f3460; color: #e0e0e0;
-      padding: 8px 12px; border-radius: 6px; width: 80px; font-size: 14px;
-    }
-    .controls label.checkbox { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .controls input[type=checkbox] { accent-color: #e94560; }
-    .warn-text { color: #e94560; font-size: 12px; margin-top: 4px; }
-
-    /* 筛选条 */
-    .filter-bar {
-      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
-      padding: 10px 14px; background: #1a1a3e; border-radius: 8px; margin-bottom: 12px;
-    }
-    .filter-bar select {
-      background: #16213e; border: 1px solid #0f3460; color: #e0e0e0;
-      padding: 5px 10px; border-radius: 5px; font-size: 12px; cursor: pointer;
-    }
-    .filter-bar select:focus { outline: none; border-color: #e94560; }
-    .filter-bar label { font-size: 12px; color: #888; }
-    .filter-bar .result-count { font-size: 12px; color: #555; margin-left: auto; }
-
-    /* 列表表格 */
-    table {
-      width: 100%; border-collapse: collapse; font-size: 13px;
-    }
-    th {
-      text-align: left; padding: 8px 12px; border-bottom: 2px solid #0f3460;
-      color: #888; font-weight: 500; font-size: 12px;
-    }
-    td {
-      padding: 8px 12px; border-bottom: 1px solid #0f3460;
-      max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    th.sortable { cursor: pointer; user-select: none; }
-    th.sortable:hover { color: #e0e0e0; }
-    th.sortable::after { content: ' ▾'; font-size: 10px; color: #555; }
-    .status-dead { color: #e94560; font-weight: 600; }
-    .status-alive { color: #00d4aa; }
-    .status-pending { color: #888; }
-    .url-cell { color: #5b8def; cursor: pointer; }
-    .url-cell:hover { text-decoration: underline; }
-    .empty-state { text-align: center; padding: 40px 20px; color: #666; }
-    .stats-row {
-      display: flex; gap: 16px; margin-top: 12px; font-size: 13px;
-    }
-    .stats-row .dead { color: #e94560; }
-    .stats-row .alive { color: #00d4aa; }
-    .stats-row .pending { color: #888; }
-    .stats-row .total { color: #aaa; }
-
-    /* 历史列表 */
-    .history-list { display: flex; flex-direction: column; gap: 6px; }
-    .history-item {
-      background: #1a1a3e; border-radius: 8px; padding: 12px 16px;
-      display: flex; justify-content: space-between; align-items: center;
-      cursor: pointer; transition: background 0.15s; border: 1px solid transparent;
-    }
-    .history-item:hover { background: #222252; border-color: #0f3460; }
-    .history-item.active { border-color: #e94560; }
-    .history-item .left { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
-    .history-item .time { font-size: 12px; color: #888; white-space: nowrap; }
-    .history-item .stats { display: flex; gap: 10px; font-size: 13px; }
-    .history-item .stats .dead { color: #e94560; }
-    .history-item .stats .alive { color: #00d4aa; }
-    .history-item .stats .total { color: #aaa; }
-    .history-item .badge {
-      font-size: 11px; background: #0f3460; padding: 2px 10px;
-      border-radius: 10px; color: #aaa; white-space: nowrap;
-    }
-
-    /* 详情视图切换 */
-    .detail-header {
-      display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
-    }
-    .detail-header h2 { margin-bottom: 0; }
-    .detail-header .sub {
-      font-size: 13px; color: #888; background: #1a1a3e; padding: 4px 12px; border-radius: 6px;
-    }
-    .back-btn { background: none; color: #5b8def; border: none; cursor: pointer; font-size: 14px; padding: 0; }
-    .back-btn:hover { text-decoration: underline; }
-
-    /* 模态对话框 */
-    .modal {
-      display: none; position: fixed; z-index: 1000; left: 0; top: 0;
-      width: 100%; height: 100%; background: rgba(0,0,0,0.7);
-      backdrop-filter: blur(4px);
-    }
-    .modal-content {
-      background: #16213e; margin: 10% auto; padding: 24px;
-      border-radius: 12px; max-width: 500px; border: 1px solid #0f3460;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
-    }
-    .modal-content h3 { color: #e94560; margin-bottom: 16px; font-size: 18px; }
-    .modal-content p { color: #e0e0e0; margin-bottom: 12px; }
-    .delete-list {
-      max-height: 200px; overflow-y: auto; background: #1a1a3e;
-      padding: 12px; border-radius: 8px; margin: 12px 0; font-size: 13px;
-    }
-    .delete-list-item { padding: 6px 0; border-bottom: 1px solid #0f3460; }
-    .delete-list-item:last-child { border-bottom: none; }
-    .delete-list-item small { color: #888; display: block; margin-top: 2px; }
-    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-    .modal-actions button.danger { background: #e94560; }
-    .modal-actions button.danger:hover { background: #c73a52; }
-  </style>
+  <title>BMM 书签管理</title>
+  <link rel="stylesheet" href="design-tokens.css">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="container">
@@ -267,6 +128,7 @@
     </div>
   </div>
 
+  <script src="pagination.js"></script>
   <script>
     function invoke(cmd, args) {
       if (window.__TAURI_INTERNALS__) return window.__TAURI_INTERNALS__.invoke(cmd, args);
@@ -321,8 +183,28 @@
     function fmtTime(unixSec) {
       if (!unixSec) return '-';
       const d = new Date(unixSec * 1000);
+      const now = new Date();
       const pad = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+      // 判断是否为当天
+      const isToday = d.getFullYear() === now.getFullYear()
+        && d.getMonth() === now.getMonth()
+        && d.getDate() === now.getDate();
+
+      if (isToday) {
+        // 当天只显示时间
+        return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } else {
+        // 非当天显示日期
+        const isThisYear = d.getFullYear() === now.getFullYear();
+        if (isThisYear) {
+          // 今年只显示月-日
+          return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+        } else {
+          // 其他年份显示完整日期
+          return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+        }
+      }
     }
     function fmtDuration(sec) {
       if (sec < 60) return `${sec}秒`;
@@ -331,6 +213,12 @@
 
     // ── 书签列表（聚合视图） ──
     let allBookmarks = [];
+    let bookmarkPagination = new Pagination({
+      pageSize: 25,
+      pageSizeOptions: [10, 25, 50, 100],
+      onPageChange: () => renderBookmarkList(),
+      onPageSizeChange: () => renderBookmarkList()
+    });
 
     // 更新选中计数
     function updateSelectedCount() {
@@ -365,56 +253,93 @@
 
     function renderBookmarkList() {
       const filtered = applyBookmarkFilters();
-      listFilterCount.textContent = `显示 ${filtered.length} / 共 ${allBookmarks.length} 条`;
 
       if (!filtered.length) {
         listArea.innerHTML = '<div class="empty-state">没有匹配的书签</div>';
+        listFilterCount.textContent = `显示 0 / 共 ${allBookmarks.length} 条`;
         return;
       }
 
+      // 应用分页
+      const paginated = bookmarkPagination.paginate(filtered);
       const dead = filtered.filter(b => b.is_dead === true).length;
       const alive = filtered.filter(b => b.is_dead === false).length;
       const pending = filtered.filter(b => b.is_dead === null).length;
 
+      // 更新筛选计数
+      const start = (bookmarkPagination.currentPage - 1) * bookmarkPagination.pageSize + 1;
+      const end = Math.min(bookmarkPagination.currentPage * bookmarkPagination.pageSize, filtered.length);
+      listFilterCount.textContent = `显示 ${start}-${end} / 共 ${filtered.length} 条（总计 ${allBookmarks.length}）`;
+
       let html = `<table>
         <thead><tr>
-          <th><input type="checkbox" id="select-all-bookmarks" /></th>
-          <th class="sortable" data-sort="name">名称</th>
-          <th>URL</th>
-          <th class="sortable" data-sort="status">状态</th>
-          <th>状态码</th>
-          <th class="sortable" data-sort="scan">最近检测</th>
+          <th style="width: 40px;"><input type="checkbox" id="select-all-bookmarks" /></th>
+          <th class="sortable" data-sort="name" style="width: 30%;">名称</th>
+          <th style="width: 50%;">URL</th>
+          <th class="sortable" data-sort="scan" style="width: 80px;">最近检测</th>
         </tr></thead><tbody>`;
 
-      filtered.forEach(b => {
-        let statusCls, icon, statusText;
-        if (b.is_dead === true) { statusCls = 'status-dead'; icon = '❌'; statusText = '失效'; }
-        else if (b.is_dead === false) { statusCls = 'status-alive'; icon = '✅'; statusText = '有效'; }
-        else { statusCls = 'status-pending'; icon = '⏳'; statusText = '未检测'; }
+      paginated.forEach(b => {
+        let statusCls;
+        if (b.is_dead === true) { statusCls = 'row-status-dead'; }
+        else if (b.is_dead === false) { statusCls = 'row-status-alive'; }
+        else { statusCls = 'row-status-pending'; }
 
-        const code = b.status_code !== null && b.status_code !== undefined ? b.status_code : '-';
-        html += `<tr>
+        // URL 截断显示
+        const maxUrlLength = 60;
+        const displayUrl = b.url.length > maxUrlLength
+          ? b.url.substring(0, maxUrlLength) + '...'
+          : b.url;
+
+        html += `<tr class="${statusCls}">
           <td><input type="checkbox" class="bookmark-checkbox" data-url="${b.url}" data-name="${b.name}" /></td>
-          <td title="${b.name}">${b.name}</td>
-          <td class="url-cell" title="${b.url}">${b.url}</td>
-          <td class="${statusCls}">${icon} ${statusText}</td>
-          <td>${code}</td>
-          <td>${fmtTime(b.last_scanned)}</td>
+          <td class="name-cell" title="${b.name}">${b.name}</td>
+          <td class="url-cell" data-url="${b.url}" title="${b.url}">${displayUrl}</td>
+          <td class="time-cell">${fmtTime(b.last_scanned)}</td>
         </tr>`;
       });
 
       html += '</tbody></table>';
+
+      // 统计行
       html += `<div class="stats-row">
         <span class="total">共 ${filtered.length} 条</span>
         <span class="alive">有效 ${alive}</span>
         <span class="dead">失效 ${dead}</span>
         <span class="pending">未检测 ${pending}</span>
       </div>`;
+
+      // 分页组件
+      html += bookmarkPagination.render(filtered.length);
+
       listArea.innerHTML = html;
 
-      // 点击 URL 复制
+      // URL 点击菜单
       listArea.querySelectorAll('.url-cell').forEach(el => {
-        el.addEventListener('click', () => navigator.clipboard.writeText(el.textContent).catch(() => {}));
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const url = el.dataset.url;
+
+          // 显示简单的确认菜单
+          const choice = confirm(`${url}\n\n点击"确定"在浏览器中打开\n点击"取消"复制到剪贴板`);
+
+          if (choice) {
+            // 打开链接
+            window.open(url, '_blank');
+          } else {
+            // 复制链接
+            navigator.clipboard.writeText(url)
+              .then(() => {
+                // 简单的视觉反馈
+                const originalText = el.textContent;
+                el.textContent = '✓ 已复制';
+                setTimeout(() => {
+                  el.textContent = originalText;
+                }, 1000);
+              })
+              .catch(() => {});
+          }
+        });
       });
 
       // 全选/取消全选
@@ -432,6 +357,9 @@
       document.querySelectorAll('.bookmark-checkbox').forEach(cb => {
         cb.addEventListener('change', () => updateSelectedCount());
       });
+
+      // 绑定分页事件
+      bookmarkPagination.bindEvents(listArea);
 
       // 初始化选中状态
       updateSelectedCount();
@@ -558,6 +486,12 @@
 
     // ── 扫描历史 ──
     let historyData = [];
+    let historyPagination = new Pagination({
+      pageSize: 10,
+      pageSizeOptions: [5, 10, 20, 50],
+      onPageChange: () => renderHistory(),
+      onPageSizeChange: () => renderHistory()
+    });
 
     function getFilteredHistory() {
       const now = Date.now() / 1000;
@@ -583,17 +517,23 @@
       }
       historyFilterBar.style.display = 'flex';
       clearHistoryBtn.style.display = 'inline-block';
-      filterCount.textContent = filtered.length < historyData.length
-        ? `显示 ${filtered.length} / 共 ${historyData.length} 条`
-        : `共 ${historyData.length} 条`;
 
       if (!filtered.length) {
         historyArea.innerHTML = '<div class="empty-state">没有匹配的记录</div>';
+        filterCount.textContent = `显示 0 / 共 ${historyData.length} 条`;
         return;
       }
 
+      // 应用分页
+      const paginated = historyPagination.paginate(filtered);
+      const start = (historyPagination.currentPage - 1) * historyPagination.pageSize + 1;
+      const end = Math.min(historyPagination.currentPage * historyPagination.pageSize, filtered.length);
+      filterCount.textContent = filtered.length < historyData.length
+        ? `显示 ${start}-${end} / 共 ${filtered.length} 条（总计 ${historyData.length}）`
+        : `显示 ${start}-${end} / 共 ${historyData.length} 条`;
+
       let html = '<div class="history-list">';
-      filtered.forEach(entry => {
+      paginated.forEach(entry => {
         const isActive = entry.id === activeId;
 
         if (entry.entry_type === 'deletion') {
@@ -630,7 +570,14 @@
         }
       });
       html += '</div>';
+
+      // 添加分页组件
+      html += historyPagination.render(filtered.length);
+
       historyArea.innerHTML = html;
+
+      // 绑定分页事件
+      historyPagination.bindEvents(historyArea);
 
       historyArea.querySelectorAll('.history-item').forEach(el => {
         el.addEventListener('click', async () => {
