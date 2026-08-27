@@ -4,59 +4,205 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>扫描进度</title>
+  <link rel="stylesheet" href="design-tokens.css">
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #1a1a2e;
-      color: #e0e0e0;
-      padding: 16px;
+      padding: var(--space-4);
       height: 100vh;
-      display: flex; flex-direction: column;
+      display: flex;
+      flex-direction: column;
     }
-    h1 { font-size: 18px; color: #00d4aa; margin-bottom: 8px; }
+
+    h1 {
+      font-family: var(--font-display);
+      font-size: var(--text-xl);
+      font-weight: var(--font-semibold);
+      color: var(--color-text-primary);
+      margin-bottom: var(--space-3);
+    }
+
+    /* 状态栏 */
     .status-bar {
-      display: flex; gap: 16px; font-size: 13px; padding: 10px 14px;
-      background: #16213e; border-radius: 8px; margin-bottom: 12px; align-items: center;
+      display: flex;
+      gap: var(--space-4);
+      font-size: var(--text-sm);
+      padding: var(--space-3) var(--space-4);
+      background: var(--color-bg-subtle);
+      border-radius: var(--radius-md);
+      margin-bottom: var(--space-3);
+      align-items: center;
+      border: 1px solid var(--color-border-subtle);
     }
-    .status-bar .stat { display: flex; gap: 4px; }
-    .status-bar .stat .n { font-weight: 600; }
-    .status-bar .dead { color: #e94560; }
-    .status-bar .alive { color: #00d4aa; }
-    .status-bar .total { color: #aaa; }
-    .status-bar .elapsed { color: #888; margin-left: auto; }
 
+    .status-bar .stat {
+      display: flex;
+      gap: var(--space-1);
+    }
+
+    .status-bar .stat .n {
+      font-weight: var(--font-semibold);
+      font-family: var(--font-display);
+    }
+
+    .status-bar .dead {
+      color: var(--color-error);
+    }
+
+    .status-bar .alive {
+      color: var(--color-success);
+    }
+
+    .status-bar .total {
+      color: var(--color-text-secondary);
+    }
+
+    .status-bar .elapsed {
+      color: var(--color-text-tertiary);
+      margin-left: auto;
+      font-family: var(--font-mono);
+    }
+
+    /* 进度条 */
     .progress-track {
-      width: 100%; height: 4px; background: #0f3460; border-radius: 2px; margin-bottom: 12px; overflow: hidden;
+      width: 100%;
+      height: 6px;
+      background: var(--color-bg-subtle);
+      border-radius: var(--radius-full);
+      margin-bottom: var(--space-3);
+      overflow: hidden;
+      border: 1px solid var(--color-border-subtle);
     }
+
     .progress-fill {
-      height: 100%; background: #e94560; border-radius: 2px; transition: width 0.3s;
+      height: 100%;
+      background: linear-gradient(90deg, var(--color-accent-primary), var(--color-accent-hover));
+      border-radius: var(--radius-full);
+      transition: width 0.3s var(--transition-base);
     }
 
-    .scan-list { flex: 1; overflow-y: auto; }
+    /* 扫描列表 */
+    .scan-list {
+      flex: 1;
+      overflow-y: auto;
+      background: var(--color-bg-elevated);
+      border-radius: var(--radius-md);
+      padding: var(--space-2);
+      border: 1px solid var(--color-border-subtle);
+    }
+
     .scan-item {
-      display: flex; align-items: center; gap: 8px;
-      padding: 6px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 2px;
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      margin-bottom: 2px;
+      transition: var(--transition-fast);
     }
-    .scan-item.pending { background: #1a1a3e; color: #555; }
-    .scan-item.running { background: #1a254a; color: #8ab; border-left: 2px solid #5b8def; }
-    .scan-item.done-alive { background: #1a2a2e; color: #aaa; }
-    .scan-item.done-dead { background: #2a1a2e; color: #e94560; }
-    .scan-item .idx { color: #555; min-width: 28px; }
-    .scan-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .scan-item .url { color: #5b8def; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .scan-item .result { min-width: 60px; text-align: right; }
 
-    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
-    button {
-      background: #e94560; color: white; border: none; padding: 8px 20px;
-      border-radius: 6px; font-size: 13px; cursor: pointer; transition: background 0.2s;
+    .scan-item.pending {
+      background: var(--color-bg-subtle);
+      color: var(--color-text-tertiary);
     }
-    button:hover { background: #c73a52; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.secondary { background: #0f3460; }
-    button.secondary:hover { background: #1a4a8a; }
-    .done-msg { text-align: center; color: #00d4aa; font-size: 14px; padding: 12px 0; }
+
+    .scan-item.running {
+      background: var(--color-info-bg);
+      color: var(--color-text-primary);
+      border-left: 3px solid var(--color-info);
+    }
+
+    .scan-item.done-alive {
+      background: var(--color-success-bg);
+      color: var(--color-text-primary);
+    }
+
+    .scan-item.done-dead {
+      background: var(--color-error-bg);
+      color: var(--color-text-primary);
+    }
+
+    .scan-item .idx {
+      color: var(--color-text-tertiary);
+      min-width: 32px;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+    }
+
+    .scan-item .name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: var(--font-medium);
+    }
+
+    .scan-item .url {
+      color: var(--color-info);
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+    }
+
+    .scan-item .result {
+      min-width: 60px;
+      text-align: right;
+      font-weight: var(--font-semibold);
+    }
+
+    /* 按钮行 */
+    .btn-row {
+      display: flex;
+      gap: var(--space-2);
+      margin-top: var(--space-3);
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: var(--text-sm);
+      font-weight: var(--font-medium);
+      padding: var(--space-2) var(--space-5);
+      border-radius: var(--radius-md);
+      border: none;
+      cursor: pointer;
+      transition: var(--transition-fast);
+      background: var(--color-accent-primary);
+      color: white;
+    }
+
+    button:hover {
+      background: var(--color-accent-hover);
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: var(--color-bg-subtle);
+      color: var(--color-text-primary);
+      border: 1px solid var(--color-border-default);
+    }
+
+    button.secondary:hover {
+      background: var(--color-bg-hover);
+      border-color: var(--color-border-strong);
+    }
+
+    .done-msg {
+      text-align: center;
+      color: var(--color-success);
+      font-size: var(--text-sm);
+      padding: var(--space-4) 0;
+    }
   </style>
 </head>
 <body>
