@@ -1,359 +1,361 @@
 # BMM BookMarkManager
 
-macOS 上的 Chrome 书签死链检测工具。从本地 Chrome 书签文件读取 URL，通过 HTTP 请求判断链接是否失效，并在桌面应用中展示扫描进度、历史记录与聚合状态。
+<div align="center">
 
-**版本：** 0.2.0  
-**平台：** macOS + Google Chrome（Default 配置文件）
+📚 智能书签管理工具 - 自动检测失效链接并同步删除到 Chrome
 
----
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL%203.0-blue.svg)](LICENSE)
+[![Chrome Extension: MIT](https://img.shields.io/badge/Extension-MIT-green.svg)](extension/LICENSE)
+[![Tauri](https://img.shields.io/badge/Tauri-2.x-orange)](https://tauri.app)
+[![Rust](https://img.shields.io/badge/Rust-1.80+-orange)](https://www.rust-lang.org)
 
-## 目录
+macOS 上的 Chrome 书签死链检测与同步工具
 
-- [项目能做什么](#项目能做什么)
-- [整体架构](#整体架构)
-- [端到端数据流](#端到端数据流)
-- [核心功能逻辑](#核心功能逻辑)
-  - [1. 书签读取与解析](#1-书签读取与解析)
-  - [2. 死链检测](#2-死链检测)
-  - [3. 扫描任务（桌面端）](#3-扫描任务桌面端)
-  - [4. 历史记录与聚合](#4-历史记录与聚合)
-  - [5. 「跳过已检测」](#5-跳过已检测)
-  - [6. 桌面界面](#6-桌面界面)
-  - [7. CLI 模式](#7-cli-模式)
-- [数据存储](#数据存储)
-- [如何运行](#如何运行)
-- [打包为 macOS App](#打包为-macos-app)
-- [已知限制](#已知限制)
-- [开发与贡献](#开发与贡献)
+</div>
 
 ---
 
-## 项目能做什么
+## ✨ 功能特性
 
-| 能力 | 说明 |
-|------|------|
-| 读取 Chrome 书签 | 解析 `Bookmarks` JSON，递归提取所有 URL |
-| 死链检测 | HEAD 优先，必要时降级 GET；统一状态码判定 |
-| 批量扫描 | 桌面端并发 5 路检测，独立进度弹窗 |
-| 扫描历史 | 持久化到 `~/.bmm/`，最多保留 20 次 |
-| 书签聚合视图 | 将当前书签与历史最新结果合并展示 |
-| 智能跳过 | 仅跳过「上次检测为有效」的 URL |
-| CLI 快速检测 | 终端扫描前 10 条并输出结果 |
+### 🔍 书签检测
+- 📊 批量扫描 Chrome 书签
+- ⚡ 异步并发检测（可配置并发数）
+- 🎯 智能过滤（跳过已检测的有效链接）
+- 📈 实时进度展示
+- 💾 历史记录持久化
+
+### 🗑️ 智能删除 & 同步（v0.3.0 新增）
+- ✅ 批量选择失效书签
+- 🔒 三层安全确认机制
+- 🔄 **自动同步到 Chrome**
+- ☁️ **Google 账户云端同步**
+- 📝 删除历史记录留痕
+
+### 📊 数据管理
+- 📅 历史记录管理（扫描 + 删除）
+- 🔍 多维度筛选（时间、状态、类型）
+- 📈 统计数据可视化
+- 💾 JSON 格式持久化存储
 
 ---
 
-## 整体架构
-
-项目采用 **核心库 + 双入口** 结构：业务逻辑集中在 `mark-marker-mm`，CLI 与 Tauri 桌面应用共用同一套检测与解析代码。
+## 🏗️ 架构设计
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                     用户入口                             │
-├──────────────────────────┬──────────────────────────────┤
-│  CLI (src/main.rs)       │  Tauri 桌面 (src-tauri/)     │
-│  终端输出，扫前 10 条     │  GUI + 历史 + 并发扫描        │
-├──────────────────────────┴──────────────────────────────┤
-│              mark-marker-mm 核心库 (src/)                │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐      │
-│  │ bookmarks   │  │ checker     │  │ cli         │      │
-│  │ 书签解析     │  │ HTTP 检测   │  │ 终端格式化   │      │
-│  └─────────────┘  └─────────────┘  └─────────────┘      │
-├─────────────────────────────────────────────────────────┤
-│  Tauri 扩展层 (src-tauri/src/)                          │
-│  lib.rs — Tauri 命令、扫描线程、全局进度                  │
-│  history.rs — 历史聚合、skip 过滤逻辑                     │
-└─────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                    Tauri 桌面应用 (GPL-3.0)                   │
+│  ┌──────────────────────────────────────────────────────┐  │
+│  │  前端 UI (HTML/JS)                                    │  │
+│  │  - 书签列表展示 & 批量选择                             │  │
+│  │  - 删除按钮 & 确认对话框                              │  │
+│  │  - 历史记录管理（扫描/删除）                           │  │
+│  └────────────────┬─────────────────────────────────────┘  │
+│                   │ Tauri IPC                               │
+│  ┌────────────────▼─────────────────────────────────────┐  │
+│  │  Rust 后端                                            │  │
+│  │  - 异步 HTTP 检测 (reqwest)                          │  │
+│  │  - SSRF 防护                                          │  │
+│  │  - 结构化日志 (tracing)                              │  │
+│  │  - delete_bookmarks 命令                             │  │
+│  └────────────────┬─────────────────────────────────────┘  │
+│                   │ HTTP (localhost:37521)                  │
+│  ┌────────────────▼─────────────────────────────────────┐  │
+│  │  HTTP 服务器 (warp)                                   │  │
+│  │  - GET /pending  → 获取待处理删除请求                 │  │
+│  │  - POST /result  → 接收删除结果                       │  │
+│  │  - GET /status   → 健康检查                           │  │
+│  └────────────────┬─────────────────────────────────────┘  │
+└───────────────────┼─────────────────────────────────────────┘
+                    │ HTTP 轮询 (Chrome Alarms API)
+┌───────────────────▼─────────────────────────────────────────┐
+│            Chrome Extension (MIT License)                   │
+│  ┌──────────────────────────────────────────────────────┐  │
+│  │  Service Worker (background.js)                      │  │
+│  │  - Chrome Alarms API（自动启动 & 持久化）            │  │
+│  │  - 书签索引 (URL → Chrome Bookmark ID)               │  │
+│  │  - chrome.bookmarks.remove() 删除                    │  │
+│  └──────────────────────────────────────────────────────┘  │
+└───────────────────┬─────────────────────────────────────────┘
+                    │
+┌───────────────────▼─────────────────────────────────────────┐
+│              Chrome 书签数据库                               │
+│              + Google 账户云同步                             │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 端到端数据流
+## 🚀 快速开始
 
-```mermaid
-flowchart TD
-  ChromeFile["Chrome Bookmarks 文件"]
-  Parse["bookmarks::extract_all_urls"]
-  Filter["filter_bookmarks_for_scan\n可选: 跳过已有效 URL"]
-  Scan["LinkChecker::check\n并发 5 路"]
-  Progress["SCAN_PROGRESS 全局状态"]
-  History["~/.bmm/scan_history.json"]
-  Aggregate["get_aggregated_bookmarks\n按 URL 取最新结果"]
-  UI["桌面 UI / CLI 输出"]
+### 环境要求
 
-  ChromeFile --> Parse --> Filter --> Scan
-  Scan --> Progress
-  Scan --> History
-  History --> Aggregate
-  Progress --> UI
-  Aggregate --> UI
-  Parse --> Aggregate
-```
+- **Rust**: 1.80+
+- **Chrome**: 最新版本
+- **操作系统**: macOS（Windows/Linux 部分支持）
 
-**一次完整扫描的路径：**
-
-1. 读取 Chrome 书签 JSON → 得到 `(名称, URL)` 列表  
-2. 按用户选项过滤待扫 URL（数量上限 + 是否跳过已有效）  
-3. 后台线程分批并发检测，实时写入 `ScanProgress`  
-4. 扫描结束 → 写入历史文件 → 主界面刷新聚合列表  
-
----
-
-## 核心功能逻辑
-
-### 1. 书签读取与解析
-
-**模块：** `src/bookmarks.rs`
-
-**数据源路径（固定）：**
-
-```
-~/Library/Application Support/Google/Chrome/Default/Bookmarks
-```
-
-**解析逻辑：**
-
-- Chrome 书签是 JSON，根结构包含三个区域：
-  - `bookmark_bar`（书签栏）
-  - `other_bookmarks`（其他书签）
-  - `synced`（已同步）
-- 节点类型：`folder`（文件夹，可嵌套）或 `url`（书签条目）
-- `extract_all_urls()` 对三个区域递归遍历，收集所有 `(name, url)` 对
-
-**输出：** 扁平化的书签 URL 列表，供扫描与聚合视图使用。
-
----
-
-### 2. 死链检测
-
-**模块：** `src/checker.rs`  
-**核心类型：** `LinkChecker`（复用单个 HTTP Client，超时 20 秒）
-
-**检测流程：**
-
-```
-对每个 URL:
-  1. 发送 HEAD 请求
-  2. 若 HEAD 成功且状态码可直接判定 → 返回结果
-  3. 若 HEAD 失败，或返回 400–499（404/410/401/403 除外需直接判定的情况）→ 降级 GET
-  4. GET 结果经 classify_status 统一判定
-  5. 网络错误 / 超时 → 判定为失效
-```
-
-**状态码判定规则（`classify_status`）：**
-
-| HTTP 状态码 | 判定 | 说明 |
-|-------------|------|------|
-| 200–399 | 有效 | 正常响应或重定向成功 |
-| 401、403 | 有效 | 资源存在但访问受限，书签本身可能仍有效 |
-| 404、410 | 失效 | 明确不存在 |
-| 其他 4xx | 失效 | 如 400、405 等，通常表示 URL 不可用 |
-| 5xx | 失效 | 服务端错误，不应标记为健康 |
-| 网络/超时错误 | 失效 | 无法建立连接 |
-
-**设计要点：**
-
-- 404 在 HEAD 阶段直接判定，不再发 GET（避免 HEAD 404 但 GET 200 的误判）
-- 405 等「HEAD 不支持」的情况会降级 GET 再判定
-- 桌面扫描与 CLI 均在循环外创建 **一个** `LinkChecker`，线程内 `clone()` 复用连接池
-
----
-
-### 3. 扫描任务（桌面端）
-
-**模块：** `src-tauri/src/lib.rs` — 命令 `start_scan(count, skip_scanned)`
-
-**启动前检查：**
-
-- 若已有扫描在运行（`ScanProgress.is_running == true`）→ 拒绝重复启动
-- 读取书签文件；失败则返回错误
-
-**待扫 URL 选择：**
-
-- `skip_scanned == false`：取书签列表前 `count` 条
-- `skip_scanned == true`：调用 `filter_bookmarks_for_scan`（见下文）
-
-**扫描执行：**
-
-1. 初始化全局 `SCAN_PROGRESS`（总数、已检数、失效数、当前项等）
-2. 打开 `scan-popup.html` 进度弹窗（680×520）
-3. 后台线程启动，**并发数 = 5**：
-   - 每批最多 5 个 URL 并行检测（`std::thread::scope`）
-   - 每完成一批，结果追加到 `ScanProgress.items`
-   - 支持 `abort_scan` 中止（`SCAN_ABORT` 原子标志）
-4. 扫描结束：
-   - `is_running = false`
-   - 将本次结果写入历史（含用时 `elapsed_secs`）
-
-**进度轮询：**
-
-- 弹窗每 250ms 调用 `get_scan_progress` 刷新 UI
-- 主界面每 1s 检测扫描是否结束，结束后刷新历史与聚合列表
-
----
-
-### 4. 历史记录与聚合
-
-**持久化路径：** `~/.bmm/scan_history.json`  
-**保留策略：** 最多 20 条，新记录插入头部，超出截断
-
-**单条历史结构（`HistoryEntry`）：**
-
-| 字段 | 含义 |
-|------|------|
-| `id` | 自增 ID |
-| `timestamp` | Unix 秒级时间戳 |
-| `total` / `checked` / `dead_count` | 本次扫描统计 |
-| `items` | 每条 URL 的检测结果（名称、URL、状态、是否失效、状态码） |
-| `elapsed_secs` | 扫描耗时（秒） |
-
-**聚合逻辑（`history::latest_scan_by_url`）：**
-
-- 遍历全部历史记录
-- 对每个 URL，保留 **时间戳最新** 的那条 `ScanItem` 作为当前状态
-- `get_aggregated_bookmarks` 将 Chrome 当前书签列表与上述最新结果合并：
-  - 有历史 → 显示最近检测状态、状态码、检测时间
-  - 无历史 → 标记为「尚未检测」
-
----
-
-### 5. 「跳过已检测」
-
-**模块：** `src-tauri/src/history.rs` — `filter_bookmarks_for_scan`
-
-**语义（重要）：**
-
-勾选「跳过已检测」时，**不是**跳过「历史上出现过的所有 URL」，而是：
-
-> 仅跳过 **最新聚合结果为有效（`is_dead == false`）** 的 URL。
-
-因此以下 URL **仍会进入待扫队列**：
-
-- 从未扫描过的书签  
-- 上次检测为失效的书签（便于重扫验证是否恢复）
-
-**空队列提示：**
-
-若所有书签均已检测且均为有效 → 返回错误：  
-`所有 N 个书签均已检测且均为有效，无需重复扫描`
-
----
-
-### 6. 桌面界面
-
-**主窗口（`frontend/index.html`）：**
-
-| 区域 | 功能 |
-|------|------|
-| 书签信息 | 显示总书签数、Chrome 书签文件路径 |
-| 扫描控制 | 指定数量、勾选跳过已检测、启动扫描 / 扫描全部 |
-| 书签列表 | 聚合视图：按状态筛选（全部/失效/有效/未检测）、排序、点击 URL 复制 |
-| 扫描历史 | 时间/状态筛选、点击查看某次扫描详情、清除历史 |
-
-**进度弹窗（`frontend/scan-popup.html`）：**
-
-- 实时进度条、有效/失效计数、耗时
-- 逐条展示每个 URL 的检测状态
-- 支持「取消扫描」「关闭」
-
-**Tauri 命令一览：**
-
-| 命令 | 作用 |
-|------|------|
-| `get_bookmarks_info` | 书签总数与文件路径 |
-| `start_scan` | 启动后台扫描 |
-| `get_scan_progress` | 获取当前扫描进度 |
-| `abort_scan` | 中止扫描 |
-| `get_scan_history` | 历史摘要列表 |
-| `get_scan_history_detail` | 单条历史完整数据 |
-| `get_scanned_urls` | 最新结果为有效的 URL 列表 |
-| `get_aggregated_bookmarks` | 书签 + 最新检测状态 |
-| `close_popup` | 关闭进度弹窗 |
-| `clear_scan_history` | 清空历史 |
-
----
-
-### 7. CLI 模式
-
-**入口：** `cargo run`（根目录 `src/main.rs`）
-
-**流程：**
-
-1. 打印标题与 Chrome 书签路径  
-2. 读取并解析书签  
-3. 取前 **10** 条 URL  
-4. 创建单个 `LinkChecker`，逐条检测并打印进度（✅ 有效 / ❌ 失效）  
-5. 输出汇总与失效链接列表  
-
-CLI 不写入历史文件，适合快速抽样验证。
-
----
-
-## 数据存储
-
-```
-~/.bmm/
-└── scan_history.json    # 扫描历史（JSON 数组，最多 20 条）
-```
-
-历史文件由桌面端扫描完成后自动创建/更新；清除历史通过界面「清除历史」按钮或 `clear_scan_history` 命令。
-
----
-
-## 如何运行
-
-### 开发模式（桌面 GUI）
+### 1. 克隆仓库
 
 ```bash
-cd src-tauri && cargo tauri dev
+git clone git@github.com:EggmanQi/BMM-BookMarkManager.git
+cd BMM-BookMarkManager
 ```
 
-### CLI 快速检测
+### 2. 安装 Chrome Extension
+
+1. 打开 Chrome：`chrome://extensions/`
+2. 启用 **"开发者模式"**（右上角）
+3. 点击 **"加载已解压的扩展程序"**
+4. 选择项目中的 **`extension/`** 目录
+5. 确认权限：`书签`、`设置闹钟`
+
+📖 详细说明：[extension/INSTALL.md](extension/INSTALL.md)
+
+### 3. 运行桌面应用
 
 ```bash
-cargo run
-```
-
-### 测试与 Lint
-
-```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
----
-
-## 打包为 macOS App
-
-项目已启用 Tauri 打包（`bundle.active: true`）。Release 构建：
-
-```bash
+# 开发模式
 cd src-tauri
+cargo tauri dev
+
+# 生产构建
 cargo tauri build
 ```
 
-产物典型路径：
+### 4. 使用流程
 
-```
-src-tauri/target/release/bundle/macos/BMM Debug.app
-```
+#### 扫描书签
 
-双击 `.app` 即可运行；也可生成 `.dmg` 便于分发。首次打开未签名构建时，若被 macOS 拦截，可右键 →「打开」。
+1. 设置扫描数量（或扫描全部）
+2. 勾选 "跳过已检测"（可选）
+3. 点击 "启动扫描"
+4. 查看实时进度
+
+#### 删除失效书签（新功能）
+
+1. ☑️ 勾选要删除的书签
+2. 🗑️ 点击 "删除选中 (N)"
+3. ✅ 确认对话框中核对列表
+4. 🔄 点击 "删除" → 自动同步到 Chrome
+5. ☁️ Google 账户自动云同步到所有设备
+
+#### 查看历史
+
+- 切换到 "扫描历史" 标签
+- 查看扫描和删除记录
+- 点击记录查看详情
 
 ---
 
-## 已知限制
+## ⚙️ 配置选项
 
-| 限制 | 说明 |
-|------|------|
-| 仅 Chrome Default | 不支持 Firefox、Safari，不支持多 Profile 切换 |
-| 401/403 视为有效 | 无法区分「页面存在」与「需要登录才能访问」 |
-| 无书签写回 | 仅检测与展示，不会自动删除或修改 Chrome 书签 |
-| 并发固定为 5 | 大批量扫描可能触发目标站点限速 |
-| 检测基于 HTTP | 不执行 JavaScript，SPA 或强 JS 依赖页面可能误判 |
+通过环境变量配置（或创建 `.env` 文件）：
+
+```bash
+# HTTP 请求配置
+BMM_TIMEOUT_SECS=10              # 请求超时时间（秒）
+BMM_MAX_REDIRECTS=5              # 最大重定向次数
+BMM_USER_AGENT="BMM/1.0"         # User-Agent
+
+# 并发控制
+BMM_DESKTOP_CONCURRENCY=5        # 桌面应用并发数
+
+# 历史记录
+BMM_MAX_HISTORY_ENTRIES=100      # 最大历史记录条数
+
+# SSRF 防护
+BMM_ALLOW_PRIVATE_IPS=false      # 是否允许私有 IP
+BMM_ALLOWED_SCHEMES=http,https   # 允许的协议
+```
 
 ---
 
-## 开发与贡献
+## 📁 项目结构
 
-- 模块结构、Tauri 命令细节、测试说明见 [README-DEV.md](README-DEV.md)
-- AI 辅助开发配置见 [CLAUDE.md](CLAUDE.md)
+```
+BMM-BookMarkManager/
+├── src/                          # Rust 核心库
+│   ├── bookmarks.rs              # Chrome 书签解析
+│   ├── checker.rs                # HTTP 链接检测
+│   ├── config.rs                 # 配置管理
+│   └── lib.rs                    # 库入口
+│
+├── src-tauri/                    # Tauri 桌面应用 (GPL-3.0)
+│   ├── src/
+│   │   ├── lib.rs                # Tauri 主逻辑
+│   │   ├── history.rs            # 历史记录管理
+│   │   └── bookmark_server.rs    # HTTP 服务器
+│   ├── frontend/
+│   │   ├── index.html            # 主界面
+│   │   └── scan-popup.html       # 扫描进度窗口
+│   └── Cargo.toml
+│
+├── extension/                    # Chrome Extension (MIT)
+│   ├── manifest.json             # Extension 配置
+│   ├── background.js             # Service Worker
+│   ├── INSTALL.md                # 安装指南
+│   ├── PRODUCTION_TEST.md        # 生产测试指南
+│   └── LICENSE                   # MIT License
+│
+├── DEBUG_GUIDE.md                # 调试指南
+├── FEATURE_SUMMARY.md            # 功能总结
+├── LICENSE                       # GPL-3.0 (桌面应用)
+└── README.md                     # 本文件
+```
+
+---
+
+## 🔒 安全特性
+
+### 1. SSRF 防护
+- ✅ 阻止内网 IP 访问（10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16）
+- ✅ 阻止本地回环地址（127.0.0.0/8, ::1）
+- ✅ 协议白名单（仅允许 http/https）
+
+### 2. 删除安全（三层确认）
+- ✅ UI 勾选框确认
+- ✅ 删除按钮点击
+- ✅ 确认对话框二次确认
+- ✅ 历史记录留痕（可追溯）
+
+### 3. Chrome Extension 安全
+- ✅ Manifest V3（最新标准）
+- ✅ 最小权限原则（仅 bookmarks + alarms）
+- ✅ localhost 限制（仅允许 localhost:37521）
+
+### 4. 日志系统
+- ✅ 结构化日志（tracing）
+- ✅ 环境变量控制日志级别（`RUST_LOG=debug`）
+- ✅ 敏感信息过滤
+
+---
+
+## 🧪 测试
+
+### 桌面应用测试
+
+```bash
+cd src-tauri
+cargo test
+```
+
+### Extension 生产测试
+
+参考：[extension/PRODUCTION_TEST.md](extension/PRODUCTION_TEST.md)
+
+**验收标准：**
+- [ ] Chrome 重启后自动工作（无需打开 DevTools）
+- [ ] Service Worker 休眠后自动恢复
+- [ ] 删除成功率 > 95%
+- [ ] 平均响应时间 < 5 秒
+
+---
+
+## 📊 性能指标
+
+- **并发检测**: 5 个链接/次（可配置）
+- **平均响应**: < 5 秒/批次
+- **删除同步**: < 2 秒
+- **内存占用**: ~50MB（桌面应用）
+- **Extension 轮询**: 每 6 秒（Chrome Alarms API）
+
+---
+
+## 🗺️ 版本历史
+
+### v0.3.0 (当前) - 2026-08-27
+- ✅ **新增**：批量删除书签功能
+- ✅ **新增**：Chrome Extension 集成
+- ✅ **新增**：自动同步到 Chrome + Google 云端
+- ✅ **新增**：删除历史记录
+- ✅ **修复**：Chrome Alarms API 持久化机制
+- ✅ **优化**：HTTP 服务器通信
+
+### v0.2.0 - 2024-06-16
+- ✅ 书签检测核心功能
+- ✅ 历史记录管理
+- ✅ 聚合视图
+- ✅ 跳过已检测功能
+
+### 路线图
+
+#### v0.4.0 (计划中)
+- [ ] 导出备份功能
+- [ ] 撤销删除
+- [ ] Extension 更新通知
+- [ ] 删除统计报表
+
+#### v0.5.0 (未来)
+- [ ] Edge / Firefox 支持
+- [ ] 云端备份
+- [ ] 定时自动扫描
+
+---
+
+## 🤝 贡献指南
+
+欢迎贡献代码！请遵循以下步骤：
+
+1. Fork 本仓库
+2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
+3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
+4. 推送到分支 (`git push origin feature/AmazingFeature`)
+5. 开启 Pull Request
+
+### 代码规范
+
+- Rust: `cargo fmt` + `cargo clippy`
+- JavaScript: ESLint + Prettier
+- Git Commit: Conventional Commits
+
+---
+
+## 📄 许可证
+
+本项目采用 **双许可证** 模式：
+
+### 桌面应用（`/src-tauri`, `/src`）
+- **GPL-3.0** - 详见 [LICENSE](LICENSE)
+- 衍生作品必须开源
+- 保护用户自由和软件自由
+
+### Chrome Extension（`/extension`）
+- **MIT License** - 详见 [extension/LICENSE](extension/LICENSE)
+- 宽松许可，可自由使用
+- 便于集成和分发
+
+---
+
+## 🙏 致谢
+
+- [Tauri](https://tauri.app) - 跨平台桌面应用框架
+- [Reqwest](https://github.com/seanmonstar/reqwest) - HTTP 客户端
+- [Warp](https://github.com/seanmonstar/warp) - Web 框架
+- [Tracing](https://github.com/tokio-rs/tracing) - 日志系统
+- Chrome Extensions API - 浏览器集成
+
+---
+
+## 📞 联系方式
+
+- **作者**: EggmanQi
+- **GitHub**: [@EggmanQi](https://github.com/EggmanQi)
+- **问题反馈**: [Issues](https://github.com/EggmanQi/BMM-BookMarkManager/issues)
+
+---
+
+## 🔗 相关文档
+
+- [Extension 安装指南](extension/INSTALL.md)
+- [生产环境测试](extension/PRODUCTION_TEST.md)
+- [调试指南](DEBUG_GUIDE.md)
+- [功能总结](FEATURE_SUMMARY.md)
+
+---
+
+<div align="center">
+
+**如果觉得有用，请给个 ⭐️ Star！**
+
+Made with ❤️ and Rust
+
+</div>
