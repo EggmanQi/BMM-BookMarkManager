@@ -5,6 +5,7 @@ pub mod bookmarks;
 pub mod checker;
 pub mod cli;
 pub mod config;
+pub mod network_quality;
 
 pub use bookmarks::{get_chrome_bookmarks_path, read_chrome_bookmarks, extract_all_urls, ChromeBookmarks};
 pub use checker::{classify_status, is_dead_link, LinkCheckResult, LinkChecker};

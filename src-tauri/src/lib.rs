@@ -4,6 +4,7 @@ mod bookmark_server;
 use history::{filter_bookmarks_for_scan, urls_with_latest_alive};
 use mark_marker_mm::bookmarks::{self, extract_all_urls};
 use mark_marker_mm::checker::LinkChecker;
+use mark_marker_mm::network_quality::{NetworkQualityChecker, NetworkQualityReport};
 use tauri::Manager;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -228,6 +229,13 @@ fn get_bookmarks_info() -> Result<BookmarksInfo, String> {
     }
 }
 
+/// 检测网络质量
+#[tauri::command]
+async fn check_network_quality() -> Result<NetworkQualityReport, String> {
+    let checker = NetworkQualityChecker::new();
+    checker.check().await
+}
+
 /// 启动后台扫描（非阻塞）。创建弹出窗口逐条展示进度。
 #[tauri::command]
 async fn start_scan(
@@ -290,6 +298,160 @@ async fn start_scan(
     let start_time = std::time::Instant::now();
 
     let checker = LinkChecker::with_config(&config);
+    tokio::spawn(async move {
+        for chunk in sample.chunks(concurrency) {
+            if SCAN_ABORT.load(Ordering::SeqCst) {
+                break;
+            }
+
+            // 并发检测当前批次
+            let mut tasks = Vec::with_capacity(chunk.len());
+            for (idx_offset, (name, url)) in chunk.iter().enumerate() {
+                // 更新正在检测的索引
+                {
+                    let mut prog = SCAN_PROGRESS.lock().unwrap();
+                    if let Some(ref mut p) = *prog {
+                        p.current_index = p.checked + idx_offset + 1;
+                        p.current_name.clone_from(name);
+                    }
+                }
+
+                let name = name.clone();
+                let url = url.clone();
+                let checker = checker.clone();
+
+                tasks.push(tokio::spawn(async move {
+                    if SCAN_ABORT.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    let r = checker.check(&url).await;
+                    Some(ScanItem {
+                        name,
+                        url,
+                        status: r.message,
+                        is_dead: r.is_dead,
+                        status_code: r.status_code,
+                    })
+                }));
+            }
+
+            // 等待所有任务完成
+            let results: Vec<ScanItem> = futures::future::join_all(tasks)
+                .await
+                .into_iter()
+                .filter_map(|r| r.ok().flatten())
+                .collect();
+
+            // 将批次结果写入全局状态
+            if !results.is_empty() {
+                let mut prog = SCAN_PROGRESS.lock().unwrap();
+                if let Some(ref mut p) = *prog {
+                    for item in results {
+                        p.checked += 1;
+                        if item.is_dead {
+                            p.dead_count += 1;
+                        }
+                        p.items.push(item);
+                    }
+                }
+            }
+        }
+
+        // 计算用时并保存历史
+        let elapsed = start_time.elapsed().as_secs();
+        let final_state = {
+            let mut prog = SCAN_PROGRESS.lock().unwrap();
+            if let Some(ref mut p) = *prog {
+                p.is_running = false;
+                p.clone()
+            } else {
+                return;
+            }
+        };
+
+        let result = ScanResult {
+            total: final_state.total,
+            checked: final_state.checked,
+            dead_count: final_state.dead_count,
+            items: final_state.items,
+        };
+        add_history_entry(&result, elapsed);
+    });
+
+    Ok(())
+}
+
+/// 带自定义参数启动扫描（用于网络质量检测后应用建议参数）
+#[tauri::command]
+async fn start_scan_with_params(
+    app_handle: tauri::AppHandle,
+    count: usize,
+    skip_scanned: bool,
+    timeout_secs: Option<u64>,
+    concurrency: Option<usize>,
+) -> Result<(), String> {
+    // 检查是否已有扫描在运行
+    if let Some(ref p) = *SCAN_PROGRESS.lock().unwrap() {
+        if p.is_running {
+            return Err("已有扫描正在进行中".into());
+        }
+    }
+
+    // 解析书签
+    let path = bookmarks::get_chrome_bookmarks_path();
+    let bookmarks =
+        bookmarks::read_chrome_bookmarks(&path).map_err(|e| format!("读取书签失败: {}", e))?;
+    let all_urls = extract_all_urls(&bookmarks);
+
+    let history = load_history();
+    let (sample, skipped) =
+        filter_bookmarks_for_scan(all_urls, &history, skip_scanned, count)?;
+    if skipped > 0 {
+        tracing::info!("跳过了 {} 个已检测且有效的链接", skipped);
+    }
+
+    let total = sample.len();
+
+    // 初始化全局扫描状态
+    *SCAN_PROGRESS.lock().unwrap() = Some(ScanProgress {
+        is_running: true,
+        total,
+        checked: 0,
+        dead_count: 0,
+        current_index: 0,
+        current_name: String::new(),
+        items: Vec::with_capacity(total),
+    });
+    SCAN_ABORT.store(false, Ordering::SeqCst);
+
+    // 创建弹出窗口
+    if let Some(old) = app_handle.get_webview_window("scan-popup") {
+        let _ = old.close();
+    }
+    let _popup = tauri::WebviewWindowBuilder::new(
+        &app_handle,
+        "scan-popup",
+        tauri::WebviewUrl::App("scan-popup.html".into()),
+    )
+    .title("扫描进度")
+    .inner_size(680.0, 520.0)
+    .resizable(true)
+    .build()
+    .map_err(|e| format!("创建弹窗失败: {}", e))?;
+
+    // 使用自定义配置或默认配置
+    let mut config = get_config();
+    if let Some(timeout) = timeout_secs {
+        config.http_timeout = std::time::Duration::from_secs(timeout);
+        tracing::info!("使用自定义超时: {} 秒", timeout);
+    }
+    let concurrency = concurrency.unwrap_or(config.desktop_concurrency);
+    tracing::info!("使用并发数: {}", concurrency);
+
+    let start_time = std::time::Instant::now();
+    let checker = LinkChecker::with_config(&config);
+
+    // 后台异步任务执行扫描
     tokio::spawn(async move {
         for chunk in sample.chunks(concurrency) {
             if SCAN_ABORT.load(Ordering::SeqCst) {
@@ -595,7 +757,9 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_bookmarks_info,
+            check_network_quality,
             start_scan,
+            start_scan_with_params,
             get_scan_progress,
             abort_scan,
             get_scan_history,
