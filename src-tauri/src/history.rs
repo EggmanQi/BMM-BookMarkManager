@@ -6,15 +6,21 @@ use crate::{HistoryEntry, ScanItem};
 pub fn latest_scan_by_url(entries: &[HistoryEntry]) -> HashMap<String, ScanItem> {
     let mut latest: HashMap<String, (ScanItem, u64)> = HashMap::new();
     for entry in entries {
-        for item in &entry.items {
-            latest
-                .entry(item.url.clone())
-                .and_modify(|existing| {
-                    if existing.1 < entry.timestamp {
-                        *existing = (item.clone(), entry.timestamp);
-                    }
-                })
-                .or_insert_with(|| (item.clone(), entry.timestamp));
+        // 只处理扫描类型的历史记录
+        if entry.entry_type != "scan" {
+            continue;
+        }
+        if let Some(ref items) = entry.items {
+            for item in items {
+                latest
+                    .entry(item.url.clone())
+                    .and_modify(|existing| {
+                        if existing.1 < entry.timestamp {
+                            *existing = (item.clone(), entry.timestamp);
+                        }
+                    })
+                    .or_insert_with(|| (item.clone(), entry.timestamp));
+            }
         }
     }
     latest.into_iter().map(|(url, (item, _))| (url, item)).collect()
@@ -80,11 +86,15 @@ mod tests {
         HistoryEntry {
             id: ts,
             timestamp: ts,
-            total: items.len(),
-            checked: items.len(),
-            dead_count: items.iter().filter(|i| i.is_dead).count(),
-            items,
-            elapsed_secs: 0,
+            entry_type: "scan".to_string(),
+            total: Some(items.len()),
+            checked: Some(items.len()),
+            dead_count: Some(items.iter().filter(|i| i.is_dead).count()),
+            items: Some(items),
+            elapsed_secs: Some(0),
+            deleted_count: None,
+            deleted_items: None,
+            deletion_errors: None,
         }
     }
 

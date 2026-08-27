@@ -1,4 +1,5 @@
 mod history;
+mod bookmark_server;
 
 use history::{filter_bookmarks_for_scan, urls_with_latest_alive};
 use mark_marker_mm::bookmarks::{self, extract_all_urls};
@@ -31,12 +32,42 @@ pub struct ScanResult {
 pub struct HistoryEntry {
     pub id: u64,
     pub timestamp: u64,
-    pub total: usize,
-    pub checked: usize,
-    pub dead_count: usize,
-    pub items: Vec<ScanItem>,
-    /// 扫描用时（秒）
-    pub elapsed_secs: u64,
+    #[serde(default = "default_entry_type")]
+    pub entry_type: String,  // "scan" | "deletion"
+
+    // 扫描结果字段（entry_type == "scan" 时）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dead_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<ScanItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elapsed_secs: Option<u64>,
+
+    // 删除结果字段（entry_type == "deletion" 时）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_items: Option<Vec<DeletedItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletion_errors: Option<Vec<DeletionError>>,
+}
+
+fn default_entry_type() -> String {
+    "scan".to_string()
+}
+
+// 重新导出 bookmark_server 的类型
+pub use bookmark_server::DeletionError;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct DeletedItem {
+    pub name: String,
+    pub url: String,
+    pub deleted_at: u64,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -62,6 +93,11 @@ pub struct ScanProgress {
 static SCAN_PROGRESS: LazyLock<Mutex<Option<ScanProgress>>> =
     LazyLock::new(|| Mutex::new(None));
 static SCAN_ABORT: AtomicBool = AtomicBool::new(false);
+
+// ── HTTP 服务器状态（用于与 Chrome Extension 通信） ───────
+
+static SERVER_STATE: LazyLock<bookmark_server::ServerState> =
+    LazyLock::new(|| bookmark_server::ServerState::new());
 
 // ── 历史记录持久化 ────────────────────────────────────
 
@@ -116,11 +152,47 @@ fn add_history_entry(result: &ScanResult, elapsed_secs: u64) {
         HistoryEntry {
             id,
             timestamp,
-            total: result.total,
-            checked: result.checked,
-            dead_count: result.dead_count,
-            items: result.items.clone(),
-            elapsed_secs,
+            entry_type: "scan".to_string(),
+            total: Some(result.total),
+            checked: Some(result.checked),
+            dead_count: Some(result.dead_count),
+            items: Some(result.items.clone()),
+            elapsed_secs: Some(elapsed_secs),
+            deleted_count: None,
+            deleted_items: None,
+            deletion_errors: None,
+        },
+    );
+
+    if entries.len() > config.max_history_entries {
+        entries.truncate(config.max_history_entries);
+    }
+    save_history(&entries);
+}
+
+fn add_deletion_history(deleted_items: Vec<DeletedItem>, errors: Vec<DeletionError>) {
+    let config = get_config();
+    let mut entries = load_history();
+    let id = entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    entries.insert(
+        0,
+        HistoryEntry {
+            id,
+            timestamp,
+            entry_type: "deletion".to_string(),
+            total: None,
+            checked: None,
+            dead_count: None,
+            items: None,
+            elapsed_secs: None,
+            deleted_count: Some(deleted_items.len()),
+            deleted_items: Some(deleted_items),
+            deletion_errors: Some(errors),
         },
     );
 
@@ -319,15 +391,26 @@ fn get_scan_history() -> Vec<serde_json::Value> {
     load_history()
         .into_iter()
         .map(|e| {
-            serde_json::json!({
-                "id": e.id,
-                "timestamp": e.timestamp,
-                "total": e.total,
-                "checked": e.checked,
-                "dead_count": e.dead_count,
-                "elapsed_secs": e.elapsed_secs,
-                "item_count": e.items.len(),
-            })
+            if e.entry_type == "deletion" {
+                serde_json::json!({
+                    "id": e.id,
+                    "timestamp": e.timestamp,
+                    "entry_type": "deletion",
+                    "deleted_count": e.deleted_count.unwrap_or(0),
+                    "error_count": e.deletion_errors.as_ref().map(|v| v.len()).unwrap_or(0),
+                })
+            } else {
+                serde_json::json!({
+                    "id": e.id,
+                    "timestamp": e.timestamp,
+                    "entry_type": "scan",
+                    "total": e.total.unwrap_or(0),
+                    "checked": e.checked.unwrap_or(0),
+                    "dead_count": e.dead_count.unwrap_or(0),
+                    "elapsed_secs": e.elapsed_secs.unwrap_or(0),
+                    "item_count": e.items.as_ref().map(|v| v.len()).unwrap_or(0),
+                })
+            }
         })
         .collect()
 }
@@ -367,11 +450,14 @@ fn get_aggregated_bookmarks() -> Vec<BookmarkStatus> {
     let latest = history::latest_scan_by_url(&history);
     let timestamps: std::collections::HashMap<String, u64> = history
         .iter()
+        .filter(|entry| entry.entry_type == "scan")
         .flat_map(|entry| {
             entry
                 .items
-                .iter()
-                .map(move |item| (item.url.clone(), entry.timestamp))
+                .as_ref()
+                .map(|items| items.iter().map(move |item| (item.url.clone(), entry.timestamp)))
+                .into_iter()
+                .flatten()
         })
         .fold(std::collections::HashMap::new(), |mut acc, (url, ts)| {
             acc.entry(url)
@@ -423,6 +509,67 @@ fn clear_scan_history() {
     save_history(&[]);
 }
 
+/// 删除书签（通过 Chrome Extension）
+#[tauri::command]
+async fn delete_bookmarks(
+    bookmark_urls: Vec<String>,
+    bookmark_names: Vec<String>,
+) -> Result<bookmark_server::DeleteResponse, String> {
+    use bookmark_server::{BookmarkToDelete, DeleteRequest};
+
+    // 1. 构建删除请求
+    let bookmarks: Vec<BookmarkToDelete> = bookmark_urls
+        .iter()
+        .zip(bookmark_names.iter())
+        .map(|(url, name)| BookmarkToDelete {
+            url: url.clone(),
+            name: name.clone(),
+        })
+        .collect();
+
+    let request = DeleteRequest {
+        bookmarks,
+        request_id: format!(
+            "req_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        ),
+        timestamp: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    };
+
+    // 2. 通过 HTTP 服务器发送请求
+    let response = bookmark_server::submit_delete_request(&SERVER_STATE, request).await?;
+
+    // 3. 记录删除历史
+    let deleted_items: Vec<DeletedItem> = bookmark_urls
+        .iter()
+        .zip(bookmark_names.iter())
+        .filter(|(url, _)| {
+            !response
+                .errors
+                .iter()
+                .any(|e| e.url == **url)
+        })
+        .map(|(url, name)| DeletedItem {
+            name: name.clone(),
+            url: url.clone(),
+            deleted_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        })
+        .collect();
+
+    add_deletion_history(deleted_items, response.errors.clone());
+
+    Ok(response)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 初始化 tracing 日志系统
@@ -434,6 +581,16 @@ pub fn run() {
         .init();
 
     tracing::info!("BMM BookMarkManager Desktop 启动");
+
+    // 启动 HTTP 服务器（用于与 Chrome Extension 通信）
+    let server_port = 37521; // 固定端口，避免每次启动变化
+    let state = SERVER_STATE.clone();
+    tokio::spawn(async move {
+        tracing::info!("正在启动 HTTP 服务器，端口: {}", server_port);
+        if let Err(e) = bookmark_server::start_server(server_port, state).await {
+            tracing::error!("HTTP 服务器启动失败: {:?}", e);
+        }
+    });
 
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -447,6 +604,7 @@ pub fn run() {
             get_aggregated_bookmarks,
             close_popup,
             clear_scan_history,
+            delete_bookmarks,
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 桌面应用失败");

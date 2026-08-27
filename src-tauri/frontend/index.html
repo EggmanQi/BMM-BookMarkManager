@@ -120,6 +120,30 @@
     }
     .back-btn { background: none; color: #5b8def; border: none; cursor: pointer; font-size: 14px; padding: 0; }
     .back-btn:hover { text-decoration: underline; }
+
+    /* 模态对话框 */
+    .modal {
+      display: none; position: fixed; z-index: 1000; left: 0; top: 0;
+      width: 100%; height: 100%; background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(4px);
+    }
+    .modal-content {
+      background: #16213e; margin: 10% auto; padding: 24px;
+      border-radius: 12px; max-width: 500px; border: 1px solid #0f3460;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    .modal-content h3 { color: #e94560; margin-bottom: 16px; font-size: 18px; }
+    .modal-content p { color: #e0e0e0; margin-bottom: 12px; }
+    .delete-list {
+      max-height: 200px; overflow-y: auto; background: #1a1a3e;
+      padding: 12px; border-radius: 8px; margin: 12px 0; font-size: 13px;
+    }
+    .delete-list-item { padding: 6px 0; border-bottom: 1px solid #0f3460; }
+    .delete-list-item:last-child { border-bottom: none; }
+    .delete-list-item small { color: #888; display: block; margin-top: 2px; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+    .modal-actions button.danger { background: #e94560; }
+    .modal-actions button.danger:hover { background: #c73a52; }
   </style>
 </head>
 <body>
@@ -161,8 +185,11 @@
 
     <!-- 书签列表（聚合视图，默认显示） -->
     <div class="card" id="list-card">
-      <div id="list-header-default">
+      <div id="list-header-default" class="card-header">
         <h2 id="list-title">书签列表</h2>
+        <button id="delete-selected-btn" class="small" style="background:#e94560;display:none">
+          删除选中 (<span id="selected-count">0</span>)
+        </button>
       </div>
       <div id="list-header-detail" style="display:none">
         <div class="detail-header">
@@ -222,6 +249,20 @@
       </div>
       <div id="history-area">
         <div class="empty-state">暂无扫描历史</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 删除确认对话框 -->
+  <div id="delete-confirm-modal" class="modal">
+    <div class="modal-content">
+      <h3>确认删除</h3>
+      <p>确定要删除以下 <span id="delete-count">0</span> 个书签吗？</p>
+      <p style="font-size: 12px; color: #888;">删除后会自动同步到 Chrome（需安装 Extension）</p>
+      <div id="delete-list" class="delete-list"></div>
+      <div class="modal-actions">
+        <button id="cancel-delete-btn" class="secondary">取消</button>
+        <button id="confirm-delete-btn" class="danger">删除</button>
       </div>
     </div>
   </div>
@@ -291,6 +332,19 @@
     // ── 书签列表（聚合视图） ──
     let allBookmarks = [];
 
+    // 更新选中计数
+    function updateSelectedCount() {
+      const checkboxes = document.querySelectorAll('.bookmark-checkbox:checked');
+      const count = checkboxes.length;
+      const countSpan = document.getElementById('selected-count');
+      const deleteBtn = document.getElementById('delete-selected-btn');
+
+      if (countSpan) countSpan.textContent = count;
+      if (deleteBtn) {
+        deleteBtn.style.display = count > 0 ? 'block' : 'none';
+      }
+    }
+
     function applyBookmarkFilters() {
       let list = [...allBookmarks];
       const status = listFilterStatus.value;
@@ -324,6 +378,7 @@
 
       let html = `<table>
         <thead><tr>
+          <th><input type="checkbox" id="select-all-bookmarks" /></th>
           <th class="sortable" data-sort="name">名称</th>
           <th>URL</th>
           <th class="sortable" data-sort="status">状态</th>
@@ -339,6 +394,7 @@
 
         const code = b.status_code !== null && b.status_code !== undefined ? b.status_code : '-';
         html += `<tr>
+          <td><input type="checkbox" class="bookmark-checkbox" data-url="${b.url}" data-name="${b.name}" /></td>
           <td title="${b.name}">${b.name}</td>
           <td class="url-cell" title="${b.url}">${b.url}</td>
           <td class="${statusCls}">${icon} ${statusText}</td>
@@ -360,6 +416,25 @@
       listArea.querySelectorAll('.url-cell').forEach(el => {
         el.addEventListener('click', () => navigator.clipboard.writeText(el.textContent).catch(() => {}));
       });
+
+      // 全选/取消全选
+      const selectAllCheckbox = document.getElementById('select-all-bookmarks');
+      if (selectAllCheckbox) {
+        selectAllCheckbox.addEventListener('change', (e) => {
+          document.querySelectorAll('.bookmark-checkbox').forEach(cb => {
+            cb.checked = e.target.checked;
+          });
+          updateSelectedCount();
+        });
+      }
+
+      // 单个选择
+      document.querySelectorAll('.bookmark-checkbox').forEach(cb => {
+        cb.addEventListener('change', () => updateSelectedCount());
+      });
+
+      // 初始化选中状态
+      updateSelectedCount();
     }
 
     async function loadBookmarkList() {
@@ -382,12 +457,67 @@
       listHeaderDefault.style.display = 'none';
       listHeaderDetail.style.display = 'block';
       listFilterBar.style.display = 'none';
-      detailSub.textContent = fmtTime(entry.timestamp) + ` · ${entry.checked} 个链接 · 用时 ${fmtDuration(entry.elapsed_secs || 0)}`;
+
+      if (entry.entry_type === 'deletion') {
+        const deletedCount = entry.deleted_count || 0;
+        const errorCount = entry.error_count || 0;
+        detailSub.textContent = fmtTime(entry.timestamp) + ` · 删除了 ${deletedCount} 个` +
+          (errorCount > 0 ? ` · ${errorCount} 个失败` : '');
+      } else {
+        detailSub.textContent = fmtTime(entry.timestamp) + ` · ${entry.checked} 个链接 · 用时 ${fmtDuration(entry.elapsed_secs || 0)}`;
+      }
+
       // 复用当前区域渲染历史详情
       renderHistoryDetail(entry);
     }
 
     function renderHistoryDetail(entry) {
+      if (entry.entry_type === 'deletion') {
+        // 渲染删除历史详情
+        const deletedItems = entry.deleted_items || [];
+        const errors = entry.deletion_errors || [];
+
+        if (!deletedItems.length && !errors.length) {
+          listArea.innerHTML = '<div class="empty-state">没有数据</div>';
+          return;
+        }
+
+        let html = `<h3 style="color:#e94560;margin-bottom:16px;">删除历史详情</h3>`;
+        html += `<p style="margin-bottom:12px;">时间: ${fmtTime(entry.timestamp)}</p>`;
+        html += `<p style="margin-bottom:12px;">成功删除: ${entry.deleted_count || 0} 个</p>`;
+
+        if (deletedItems.length > 0) {
+          html += `<h4 style="margin-top:20px;margin-bottom:8px;">已删除书签：</h4>`;
+          html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>删除时间</th></tr></thead><tbody>`;
+          deletedItems.forEach((item, i) => {
+            html += `<tr><td>${i+1}</td>
+              <td title="${item.name}">${item.name}</td>
+              <td class="url-cell" title="${item.url}">${item.url}</td>
+              <td>${fmtTime(item.deleted_at)}</td></tr>`;
+          });
+          html += '</tbody></table>';
+        }
+
+        if (errors.length > 0) {
+          html += `<h4 style="margin-top:20px;margin-bottom:8px;color:#e94560;">删除失败：</h4>`;
+          html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>原因</th></tr></thead><tbody>`;
+          errors.forEach((err, i) => {
+            html += `<tr><td>${i+1}</td>
+              <td title="${err.name}">${err.name}</td>
+              <td class="url-cell" title="${err.url}">${err.url}</td>
+              <td class="status-dead">${err.message}</td></tr>`;
+          });
+          html += '</tbody></table>';
+        }
+
+        listArea.innerHTML = html;
+        listArea.querySelectorAll('.url-cell').forEach(el => {
+          el.addEventListener('click', () => navigator.clipboard.writeText(el.textContent).catch(() => {}));
+        });
+        return;
+      }
+
+      // 渲染扫描历史详情
       if (!entry || !entry.items || !entry.items.length) {
         listArea.innerHTML = '<div class="empty-state">没有数据</div>';
         return;
@@ -464,21 +594,40 @@
 
       let html = '<div class="history-list">';
       filtered.forEach(entry => {
-        const alive = entry.checked - entry.dead_count;
-        const pct = entry.checked > 0 ? (alive / entry.checked * 100).toFixed(1) : '100.0';
         const isActive = entry.id === activeId;
-        const icon = entry.dead_count === 0 ? '✅' : (entry.dead_count === entry.checked ? '❌' : '⚠️');
-        html += `<div class="history-item ${isActive ? 'active' : ''}" data-id="${entry.id}">
-          <div class="left">
-            <span class="time">${icon} ${fmtTime(entry.timestamp)}</span>
-            <span class="stats">
-              <span class="total">${entry.checked} 个</span>
-              <span class="dead">✕ ${entry.dead_count}</span>
-              <span class="alive">✓ ${alive}</span>
-            </span>
-          </div>
-          <span class="badge">${pct}% · ${fmtDuration(entry.elapsed_secs || 0)}</span>
-        </div>`;
+
+        if (entry.entry_type === 'deletion') {
+          // 删除历史记录
+          const deletedCount = entry.deleted_count || 0;
+          const errorCount = entry.error_count || 0;
+          const icon = errorCount === 0 ? '🗑️' : '⚠️';
+          html += `<div class="history-item ${isActive ? 'active' : ''}" data-id="${entry.id}">
+            <div class="left">
+              <span class="time">${icon} ${fmtTime(entry.timestamp)}</span>
+              <span class="stats">
+                <span class="total">删除 ${deletedCount} 个</span>
+                ${errorCount > 0 ? `<span class="dead">失败 ${errorCount}</span>` : ''}
+              </span>
+            </div>
+            <span class="badge">删除操作</span>
+          </div>`;
+        } else {
+          // 扫描历史记录
+          const alive = entry.checked - entry.dead_count;
+          const pct = entry.checked > 0 ? (alive / entry.checked * 100).toFixed(1) : '100.0';
+          const icon = entry.dead_count === 0 ? '✅' : (entry.dead_count === entry.checked ? '❌' : '⚠️');
+          html += `<div class="history-item ${isActive ? 'active' : ''}" data-id="${entry.id}">
+            <div class="left">
+              <span class="time">${icon} ${fmtTime(entry.timestamp)}</span>
+              <span class="stats">
+                <span class="total">${entry.checked} 个</span>
+                <span class="dead">✕ ${entry.dead_count}</span>
+                <span class="alive">✓ ${alive}</span>
+              </span>
+            </div>
+            <span class="badge">${pct}% · ${fmtDuration(entry.elapsed_secs || 0)}</span>
+          </div>`;
+        }
       });
       html += '</div>';
       historyArea.innerHTML = html;
@@ -541,6 +690,101 @@
         } catch (_) {}
       }, 1000);
     }
+
+    // ── 删除书签逻辑 ──
+    const deleteModal = document.getElementById('delete-confirm-modal');
+    const deleteCountSpan = document.getElementById('delete-count');
+    const deleteListDiv = document.getElementById('delete-list');
+    const deleteBtn = document.getElementById('delete-selected-btn');
+    const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
+    const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
+
+    // 显示删除确认对话框
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', () => {
+        const checkboxes = document.querySelectorAll('.bookmark-checkbox:checked');
+        if (checkboxes.length === 0) return;
+
+        const selectedBookmarks = Array.from(checkboxes).map(cb => ({
+          url: cb.dataset.url,
+          name: cb.dataset.name
+        }));
+
+        deleteCountSpan.textContent = selectedBookmarks.length;
+        deleteListDiv.innerHTML = selectedBookmarks.map(bm => `
+          <div class="delete-list-item">
+            ❌ ${bm.name}
+            <small>${bm.url}</small>
+          </div>
+        `).join('');
+
+        deleteModal.style.display = 'block';
+      });
+    }
+
+    // 取消删除
+    cancelDeleteBtn.addEventListener('click', () => {
+      deleteModal.style.display = 'none';
+    });
+
+    // 确认删除
+    confirmDeleteBtn.addEventListener('click', async () => {
+      const checkboxes = document.querySelectorAll('.bookmark-checkbox:checked');
+      if (checkboxes.length === 0) {
+        deleteModal.style.display = 'none';
+        return;
+      }
+
+      const selectedBookmarks = Array.from(checkboxes).map(cb => ({
+        url: cb.dataset.url,
+        name: cb.dataset.name
+      }));
+
+      const urls = selectedBookmarks.map(bm => bm.url);
+      const names = selectedBookmarks.map(bm => bm.name);
+
+      try {
+        confirmDeleteBtn.disabled = true;
+        confirmDeleteBtn.textContent = '删除中...';
+
+        const response = await invoke('delete_bookmarks', {
+          bookmarkUrls: urls,
+          bookmarkNames: names
+        });
+
+        deleteModal.style.display = 'none';
+        confirmDeleteBtn.disabled = false;
+        confirmDeleteBtn.textContent = '删除';
+
+        if (response.status === 'success') {
+          alert(`✅ 成功删除 ${response.deleted} 个书签`);
+        } else if (response.status === 'partial') {
+          alert(`⚠️ 部分删除成功：${response.deleted} 个成功，${response.errors.length} 个失败`);
+          console.error('删除失败项:', response.errors);
+        } else {
+          alert('❌ 删除失败，请查看控制台');
+          console.error('删除错误:', response.errors);
+        }
+
+        // 刷新书签列表和历史记录
+        await loadBookmarkList();
+        await loadHistory();
+
+      } catch (error) {
+        deleteModal.style.display = 'none';
+        confirmDeleteBtn.disabled = false;
+        confirmDeleteBtn.textContent = '删除';
+        console.error('删除调用失败:', error);
+        alert('❌ 删除失败: ' + error);
+      }
+    });
+
+    // 点击模态框外部关闭
+    window.addEventListener('click', (e) => {
+      if (e.target === deleteModal) {
+        deleteModal.style.display = 'none';
+      }
+    });
 
     // ── 事件绑定 ──
     scanBtn.addEventListener('click', () => startScan(parseInt(scanCount.value) || 10));
