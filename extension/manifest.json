@@ -3,9 +3,10 @@
   "name": "BMM Bookmark Sync Helper",
   "version": "1.0.0",
   "description": "Sync bookmark deletions from BMM Desktop",
-  "permissions": ["bookmarks"],
+  "permissions": ["bookmarks", "alarms"],
   "host_permissions": ["http://localhost:37521/*"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   }
 }

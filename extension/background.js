@@ -288,11 +288,45 @@ async function sendResultToServer(result) {
   }
 }
 
-// 启动轮询（Extension 加载后延迟 3 秒开始）
-setTimeout(() => {
-  console.log('[BMM HTTP] 开始轮询 HTTP 服务器');
+// ========== Service Worker 持久化机制 ==========
+
+// 使用 Alarms API 确保 Service Worker 定期唤醒
+const ALARM_NAME = 'bmm-poll-alarm';
+const ALARM_INTERVAL = 0.1; // 分钟（Chrome 最小值约 0.5，但我们用 0.1 尝试）
+
+// 创建定时器
+function setupAlarm() {
+  chrome.alarms.create(ALARM_NAME, {
+    delayInMinutes: 0.1,  // 首次延迟 6 秒
+    periodInMinutes: ALARM_INTERVAL  // 每 6 秒一次
+  });
+  console.log('[BMM HTTP] 已设置 Alarm 定时器，间隔:', ALARM_INTERVAL, '分钟');
+}
+
+// 监听 Alarm 事件
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM_NAME) {
+    console.log('[BMM HTTP] Alarm 触发，执行轮询');
+    pollForRequests();
+  }
+});
+
+// Chrome 启动时
+chrome.runtime.onStartup.addListener(() => {
+  console.log('[BMM] Chrome 启动，重新初始化');
+  initializeIndex();
+  setupAlarm();
+});
+
+// Extension 安装/更新时
+chrome.runtime.onInstalled.addListener(() => {
+  console.log('[BMM] Extension 安装/更新，初始化 Alarm');
+  setupAlarm();
   // 立即执行一次
   pollForRequests();
-  // 然后定期轮询
-  setInterval(pollForRequests, POLL_INTERVAL);
-}, 3000);
+});
+
+// 初始化（Service Worker 首次加载）
+console.log('[BMM HTTP] Service Worker 启动，初始化 Alarm');
+setupAlarm();
+pollForRequests(); // 立即执行一次

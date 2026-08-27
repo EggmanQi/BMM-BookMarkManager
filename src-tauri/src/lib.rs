@@ -585,7 +585,7 @@ pub fn run() {
     // 启动 HTTP 服务器（用于与 Chrome Extension 通信）
     let server_port = 37521; // 固定端口，避免每次启动变化
     let state = SERVER_STATE.clone();
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         tracing::info!("正在启动 HTTP 服务器，端口: {}", server_port);
         if let Err(e) = bookmark_server::start_server(server_port, state).await {
             tracing::error!("HTTP 服务器启动失败: {:?}", e);
