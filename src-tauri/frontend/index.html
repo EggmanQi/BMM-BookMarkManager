@@ -128,8 +128,8 @@
   <div id="delete-confirm-modal" class="modal">
     <div class="modal-content">
       <h3>确认删除</h3>
-      <p>确定要删除以下 <span id="delete-count">0</span> 个书签吗？</p>
-      <p style="font-size: 12px; color: #888;">删除后会自动同步到 Chrome（需安装 Extension）</p>
+      <p id="delete-message">确定要删除以下 <span id="delete-count">0</span> 个书签吗？</p>
+      <p style="font-size: 12px; color: #888;" id="delete-note">删除后会自动同步到 Chrome（需安装 Extension）</p>
       <div id="delete-list" class="delete-list"></div>
       <div class="modal-actions">
         <button id="cancel-delete-btn" class="secondary">取消</button>
@@ -142,7 +142,7 @@
   <div id="network-quality-modal" class="modal" style="display:none">
     <div class="modal-overlay" onclick="closeNetworkQualityDialog()"></div>
     <div class="modal-content" style="max-width: 500px;">
-      <h2 style="margin-bottom: var(--space-4);">网络质量检测</h2>
+      <h2 id="network-quality-title" style="margin-bottom: var(--space-4);">网络质量检测</h2>
       <div id="quality-report"></div>
       <div id="quality-actions" style="display: flex; gap: var(--space-2); margin-top: var(--space-4);"></div>
     </div>
@@ -205,6 +205,21 @@
         sortFilter.options[1].text = t('list.sort.scanAsc');
         sortFilter.options[2].text = t('list.sort.name');
         sortFilter.options[3].text = t('list.sort.deadFirst');
+      }
+
+      // Delete confirmation modal (message updated dynamically when shown)
+      const deleteModal = document.querySelector('#delete-confirm-modal');
+      if (deleteModal) {
+        deleteModal.querySelector('h3').textContent = t('delete.confirm');
+        document.getElementById('delete-note').textContent = t('delete.note');
+        document.getElementById('cancel-delete-btn').textContent = t('delete.cancel');
+        document.getElementById('confirm-delete-btn').textContent = t('delete.execute');
+      }
+
+      // Network quality modal
+      const networkTitle = document.getElementById('network-quality-title');
+      if (networkTitle) {
+        networkTitle.textContent = t('network.title');
       }
 
       // Re-render dynamic content if needed
@@ -686,7 +701,7 @@
       warnText.style.display = 'none';
       scanBtn.disabled = true;
       scanAllBtn.disabled = true;
-      scanStatus.textContent = '⏳ 正在检测网络质量...';
+      scanStatus.textContent = `⏳ ${t('network.checking')}`;
 
       try {
         const report = await invoke('check_network_quality');
@@ -704,8 +719,8 @@
         }
       } catch (err) {
         // 检测失败，允许用户继续
-        scanStatus.textContent = '⚠️ 网络质量检测失败';
-        if (confirm(`网络质量检测失败：${err}\n\n是否继续扫描？`)) {
+        scanStatus.textContent = `⚠️ ${t('network.checkFailed')}`;
+        if (confirm(t('network.confirmContinue', { error: err }))) {
           await startScanWithParams(count, null, null);
         } else {
           scanBtn.disabled = false;
@@ -726,22 +741,17 @@
         'poor': '🔴'
       };
 
-      const levelTexts = {
-        'excellent': '优秀',
-        'good': '良好',
-        'fair': '一般',
-        'poor': '差'
-      };
+      const levelKey = `network.${report.quality_level}`;
 
       // 渲染报告
       content.innerHTML = `
         <div class="quality-level" style="font-size: var(--text-lg); font-weight: var(--font-semibold); margin-bottom: var(--space-3);">
-          ${icons[report.quality_level]} 网络质量${levelTexts[report.quality_level]}
+          ${icons[report.quality_level]} ${escapeHtml(t(levelKey))}
         </div>
         <div class="quality-metrics" style="background: var(--color-bg-subtle); padding: var(--space-3); border-radius: var(--radius-md); margin-bottom: var(--space-3);">
-          <p style="margin-bottom: var(--space-2);">平均延迟: <strong>${report.avg_response_time_ms} ms</strong></p>
-          <p style="margin-bottom: var(--space-2);">连接失败率: <strong>${(report.fail_rate * 100).toFixed(1)}%</strong></p>
-          <p>测试站点: <strong>${report.tested_count}/${report.tested_count + report.failed_count}</strong></p>
+          <p style="margin-bottom: var(--space-2);">${escapeHtml(t('network.avgLatency'))}: <strong>${report.avg_response_time_ms} ms</strong></p>
+          <p style="margin-bottom: var(--space-2);">${escapeHtml(t('network.failRate'))}: <strong>${(report.fail_rate * 100).toFixed(1)}%</strong></p>
+          <p>${escapeHtml(t('network.testedSites'))}: <strong>${report.tested_count}/${report.tested_count + report.failed_count}</strong></p>
         </div>
         <div class="quality-message" style="padding: var(--space-3); background: ${
           report.quality_level === 'poor' ? 'var(--color-error-bg)' :
@@ -749,43 +759,48 @@
           report.quality_level === 'good' ? 'var(--color-info-bg)' :
           'var(--color-success-bg)'
         }; border-radius: var(--radius-md); margin-bottom: var(--space-3);">
-          ${report.user_message}
+          ${escapeHtml(report.user_message)}
         </div>
         <div class="quality-suggestion" style="font-size: var(--text-sm); color: var(--color-text-secondary);">
-          <strong>建议参数：</strong>
+          <strong>${escapeHtml(t('network.recommendation'))}:</strong>
           <ul style="margin: var(--space-2) 0; padding-left: var(--space-5);">
-            <li>超时时间: ${report.recommended_timeout_secs} 秒（当前 20 秒）</li>
-            <li>并发数量: ${report.recommended_concurrency}（当前 5）</li>
+            <li>${escapeHtml(t('network.timeout'))}: ${report.recommended_timeout_secs} ${escapeHtml(t('time.seconds'))} (${escapeHtml(t('network.current'))} 20 ${escapeHtml(t('time.seconds'))})</li>
+            <li>${escapeHtml(t('network.concurrency'))}: ${report.recommended_concurrency} (${escapeHtml(t('network.current'))} 5)</li>
           </ul>
         </div>
       `;
 
       // 渲染按钮
+      const cancelText = escapeHtml(t('action.cancel'));
+      const applyText = escapeHtml(t('network.apply'));
+      const keepText = escapeHtml(t('network.keepOriginal'));
+      const continueText = escapeHtml(t('network.continueAnyway'));
+
       if (report.quality_level === 'poor') {
         // 网络差：强烈建议取消
         actions.innerHTML = `
-          <button class="secondary" onclick="closeNetworkQualityDialog()">取消扫描</button>
+          <button class="secondary" onclick="closeNetworkQualityDialog()">${cancelText}</button>
           <button style="background: var(--color-warning, #D97706);" onclick="applySuggestedParams(${count}, ${report.recommended_timeout_secs}, ${report.recommended_concurrency})">
-            我要继续（${report.recommended_timeout_secs}秒 + ${report.recommended_concurrency}并发）
+            ${continueText} (${report.recommended_timeout_secs}s + ${report.recommended_concurrency})
           </button>
         `;
       } else if (report.quality_level === 'fair') {
         // 网络一般：提供多个选项
         actions.innerHTML = `
-          <button class="secondary" onclick="closeNetworkQualityDialog()">取消</button>
-          <button onclick="startScanWithParamsAndClose(${count}, 20, 5)">保持原参数（20s+5并发）</button>
+          <button class="secondary" onclick="closeNetworkQualityDialog()">${cancelText}</button>
+          <button onclick="startScanWithParamsAndClose(${count}, 20, 5)">${keepText} (20s+5)</button>
           <button onclick="applySuggestedParams(${count}, ${report.recommended_timeout_secs}, ${report.recommended_concurrency})">
-            应用建议（${report.recommended_timeout_secs}s+${report.recommended_concurrency}并发）
+            ${applyText} (${report.recommended_timeout_secs}s+${report.recommended_concurrency})
           </button>
         `;
       } else {
         // 网络良好：简单确认
         actions.innerHTML = `
-          <button class="secondary" onclick="closeNetworkQualityDialog()">取消</button>
+          <button class="secondary" onclick="closeNetworkQualityDialog()">${cancelText}</button>
           <button onclick="applySuggestedParams(${count}, ${report.recommended_timeout_secs}, ${report.recommended_concurrency})">
-            应用建议（${report.recommended_timeout_secs}s+${report.recommended_concurrency}并发）
+            ${applyText} (${report.recommended_timeout_secs}s+${report.recommended_concurrency})
           </button>
-          <button onclick="startScanWithParamsAndClose(${count}, 20, 5)">保持 20s</button>
+          <button onclick="startScanWithParamsAndClose(${count}, 20, 5)">${keepText} (20s)</button>
         `;
       }
 
@@ -908,6 +923,11 @@
         }));
 
         deleteCountSpan.textContent = selectedBookmarks.length;
+
+        // Update delete message with translated text
+        const msgText = t('delete.message', { count: selectedBookmarks.length });
+        document.getElementById('delete-message').innerHTML = msgText.replace('{count}', `<span id="delete-count">${selectedBookmarks.length}</span>`);
+
         deleteListDiv.innerHTML = selectedBookmarks.map(bm => `
           <div class="delete-list-item">
             ❌ ${escapeHtml(bm.name)}

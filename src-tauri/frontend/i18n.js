@@ -84,6 +84,8 @@ const translations = {
     // Network Quality
     'network.title': '网络质量检测',
     'network.checking': '正在检测网络质量...',
+    'network.checkFailed': '网络质量检测失败',
+    'network.confirmContinue': '网络质量检测失败：{error}\n\n是否继续扫描？',
     'network.excellent': '网络质量优秀',
     'network.good': '网络质量良好',
     'network.fair': '网络质量一般',
@@ -109,6 +111,7 @@ const translations = {
     'time.recent7days': '最近 7 天',
     'time.recent30days': '最近 30 天',
     'time.all': '全部时间',
+    'time.seconds': '秒',
 
     // Pagination
     'pagination.first': '首页',
@@ -213,6 +216,8 @@ const translations = {
     // Network Quality
     'network.title': 'Network Quality Check',
     'network.checking': 'Checking network quality...',
+    'network.checkFailed': 'Network quality check failed',
+    'network.confirmContinue': 'Network quality check failed: {error}\n\nContinue scanning?',
     'network.excellent': 'Excellent Network Quality',
     'network.good': 'Good Network Quality',
     'network.fair': 'Fair Network Quality',
@@ -238,6 +243,7 @@ const translations = {
     'time.recent7days': 'Last 7 Days',
     'time.recent30days': 'Last 30 Days',
     'time.all': 'All Time',
+    'time.seconds': 'seconds',
 
     // Pagination
     'pagination.first': 'First',
@@ -342,6 +348,8 @@ const translations = {
     // Network Quality
     'network.title': 'ネットワーク品質チェック',
     'network.checking': 'ネットワーク品質をチェック中...',
+    'network.checkFailed': 'ネットワーク品質チェック失敗',
+    'network.confirmContinue': 'ネットワーク品質チェックが失敗しました：{error}\n\nスキャンを続行しますか？',
     'network.excellent': 'ネットワーク品質優秀',
     'network.good': 'ネットワーク品質良好',
     'network.fair': 'ネットワーク品質普通',
@@ -367,6 +375,7 @@ const translations = {
     'time.recent7days': '最近7日間',
     'time.recent30days': '最近30日間',
     'time.all': '全期間',
+    'time.seconds': '秒',
 
     // Pagination
     'pagination.first': '最初',
