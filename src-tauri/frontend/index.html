@@ -188,6 +188,25 @@
       document.getElementById('list-title').textContent = t('list.title');
       document.querySelector('#back-to-list').textContent = t('history.back');
 
+      // Filter bar labels and options
+      document.querySelectorAll('.filter-bar label')[0].textContent = t('status') + ':';
+      const statusFilter = document.getElementById('list-filter-status');
+      if (statusFilter) {
+        statusFilter.options[0].text = t('list.filter.all');
+        statusFilter.options[1].text = t('list.filter.dead');
+        statusFilter.options[2].text = t('list.filter.alive');
+        statusFilter.options[3].text = t('list.filter.pending');
+      }
+
+      document.querySelectorAll('.filter-bar label')[1].textContent = t('sort') + ':';
+      const sortFilter = document.getElementById('list-filter-sort');
+      if (sortFilter) {
+        sortFilter.options[0].text = t('list.sort.scanDesc');
+        sortFilter.options[1].text = t('list.sort.scanAsc');
+        sortFilter.options[2].text = t('list.sort.name');
+        sortFilter.options[3].text = t('list.sort.deadFirst');
+      }
+
       // Re-render dynamic content if needed
       if (typeof renderBookmarkList === 'function' && allBookmarks.length > 0) {
         renderBookmarkList();
@@ -317,8 +336,8 @@
       const filtered = applyBookmarkFilters();
 
       if (!filtered.length) {
-        listArea.innerHTML = '<div class="empty-state">没有匹配的书签</div>';
-        listFilterCount.textContent = `显示 0 / 共 ${allBookmarks.length} 条`;
+        listArea.innerHTML = `<div class="empty-state">${t('list.empty')}</div>`;
+        listFilterCount.textContent = t('list.showing', { start: 0, end: 0, total: 0, all: allBookmarks.length });
         return;
       }
 
@@ -331,14 +350,14 @@
       // 更新筛选计数
       const start = (bookmarkPagination.currentPage - 1) * bookmarkPagination.pageSize + 1;
       const end = Math.min(bookmarkPagination.currentPage * bookmarkPagination.pageSize, filtered.length);
-      listFilterCount.textContent = `显示 ${start}-${end} / 共 ${filtered.length} 条（总计 ${allBookmarks.length}）`;
+      listFilterCount.textContent = t('list.showing', { start, end, total: filtered.length, all: allBookmarks.length });
 
       let html = `<table>
         <thead><tr>
           <th style="width: 40px;"><input type="checkbox" id="select-all-bookmarks" /></th>
-          <th class="sortable" data-sort="name" style="width: 30%;">名称</th>
-          <th style="width: 50%;">URL</th>
-          <th class="sortable" data-sort="scan" style="width: 80px;">最近检测</th>
+          <th class="sortable" data-sort="name" style="width: 30%;">${t('table.name')}</th>
+          <th style="width: 50%;">${t('table.url')}</th>
+          <th class="sortable" data-sort="scan" style="width: 80px;">${t('table.lastScanned')}</th>
         </tr></thead><tbody>`;
 
       paginated.forEach(b => {
@@ -365,10 +384,10 @@
 
       // 统计行
       html += `<div class="stats-row">
-        <span class="total">共 ${filtered.length} 条</span>
-        <span class="alive">有效 ${alive}</span>
-        <span class="dead">失效 ${dead}</span>
-        <span class="pending">未检测 ${pending}</span>
+        <span class="total">${t('status.total', { count: filtered.length })}</span>
+        <span class="alive">${t('status.aliveCount', { count: alive })}</span>
+        <span class="dead">${t('status.deadCount', { count: dead })}</span>
+        <span class="pending">${t('status.pendingCount', { count: pending })}</span>
       </div>`;
 
       // 分页组件
@@ -383,7 +402,7 @@
           const url = el.dataset.url;
 
           // 显示简单的确认菜单
-          const choice = confirm(`${url}\n\n点击"确定"在浏览器中打开\n点击"取消"复制到剪贴板`);
+          const choice = confirm(`${url}\n\n${t('action.confirm')} - ${t('action.open')}\n${t('action.cancel')} - ${t('action.copy')}`);
 
           if (choice) {
             // 打开链接

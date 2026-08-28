@@ -47,6 +47,8 @@ const translations = {
     'table.reason': '原因',
 
     // Status
+    'status': '状态',
+    'sort': '排序',
     'status.alive': '有效',
     'status.dead': '失效',
     'status.pending': '未检测',
@@ -174,6 +176,8 @@ const translations = {
     'table.reason': 'Reason',
 
     // Status
+    'status': 'Status',
+    'sort': 'Sort',
     'status.alive': 'Alive',
     'status.dead': 'Dead',
     'status.pending': 'Pending',
@@ -301,6 +305,8 @@ const translations = {
     'table.reason': '理由',
 
     // Status
+    'status': 'ステータス',
+    'sort': 'ソート',
     'status.alive': '有効',
     'status.dead': '無効',
     'status.pending': '未チェック',
