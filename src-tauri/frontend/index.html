@@ -6,11 +6,21 @@
   <title>BMM 书签管理</title>
   <link rel="stylesheet" href="design-tokens.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="i18n.js"></script>
 </head>
 <body>
   <div class="container">
-    <h1>BMM BookMarkManager</h1>
-    <p class="subtitle">书签死链检测 - 桌面调试工具</p>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <div>
+        <h1 style="margin: 0;">BMM BookMarkManager</h1>
+        <p class="subtitle" style="margin: 4px 0 0 0;">书签死链检测 - 桌面调试工具</p>
+      </div>
+      <div class="language-switcher">
+        <button class="lang-btn" data-lang="zh-CN" onclick="setLocale('zh-CN')">中文</button>
+        <button class="lang-btn" data-lang="en-US" onclick="setLocale('en-US')">English</button>
+        <button class="lang-btn" data-lang="ja-JP" onclick="setLocale('ja-JP')">日本語</button>
+      </div>
+    </div>
 
     <!-- 书签信息 -->
     <div class="card">
