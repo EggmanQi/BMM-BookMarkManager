@@ -145,6 +145,15 @@
       return Promise.reject(new Error('Tauri API not available'));
     }
 
+    // ── Security: HTML Escaping ──
+    // Prevent XSS by escaping user-controlled data before inserting into HTML
+    function escapeHtml(str) {
+      if (str == null) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
     // ── DOM ──
     const totalUrlsEl = document.getElementById('total-urls');
     const filePathEl = document.getElementById('file-path');
@@ -302,9 +311,9 @@
           : b.url;
 
         html += `<tr class="${statusCls}">
-          <td><input type="checkbox" class="bookmark-checkbox" data-url="${b.url}" data-name="${b.name}" /></td>
-          <td class="name-cell" title="${b.name}">${b.name}</td>
-          <td class="url-cell" data-url="${b.url}" title="${b.url}">${displayUrl}</td>
+          <td><input type="checkbox" class="bookmark-checkbox" data-url="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" /></td>
+          <td class="name-cell" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</td>
+          <td class="url-cell" data-url="${escapeHtml(b.url)}" title="${escapeHtml(b.url)}">${escapeHtml(displayUrl)}</td>
           <td class="time-cell">${fmtTime(b.last_scanned)}</td>
         </tr>`;
       });
@@ -429,8 +438,8 @@
           html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>删除时间</th></tr></thead><tbody>`;
           deletedItems.forEach((item, i) => {
             html += `<tr><td>${i+1}</td>
-              <td title="${item.name}">${item.name}</td>
-              <td class="url-cell" title="${item.url}">${item.url}</td>
+              <td title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</td>
+              <td class="url-cell" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</td>
               <td>${fmtTime(item.deleted_at)}</td></tr>`;
           });
           html += '</tbody></table>';
@@ -441,9 +450,9 @@
           html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>原因</th></tr></thead><tbody>`;
           errors.forEach((err, i) => {
             html += `<tr><td>${i+1}</td>
-              <td title="${err.name}">${err.name}</td>
-              <td class="url-cell" title="${err.url}">${err.url}</td>
-              <td class="status-dead">${err.message}</td></tr>`;
+              <td title="${escapeHtml(err.name)}">${escapeHtml(err.name)}</td>
+              <td class="url-cell" title="${escapeHtml(err.url)}">${escapeHtml(err.url)}</td>
+              <td class="status-dead">${escapeHtml(err.message)}</td></tr>`;
           });
           html += '</tbody></table>';
         }
@@ -467,8 +476,8 @@
         const icon = item.is_dead ? '❌' : '✅';
         const code = item.status_code !== null ? item.status_code : '-';
         html += `<tr><td>${i+1}</td>
-          <td title="${item.name}">${item.name}</td>
-          <td class="url-cell" title="${item.url}">${item.url}</td>
+          <td title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</td>
+          <td class="url-cell" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</td>
           <td class="${cls}">${icon} ${item.is_dead ? '失效' : '有效'}</td>
           <td>${code}</td></tr>`;
       });
@@ -839,8 +848,8 @@
         deleteCountSpan.textContent = selectedBookmarks.length;
         deleteListDiv.innerHTML = selectedBookmarks.map(bm => `
           <div class="delete-list-item">
-            ❌ ${bm.name}
-            <small>${bm.url}</small>
+            ❌ ${escapeHtml(bm.name)}
+            <small>${escapeHtml(bm.url)}</small>
           </div>
         `).join('');
 
