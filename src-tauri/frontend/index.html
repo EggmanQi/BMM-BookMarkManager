@@ -521,7 +521,7 @@
         detailSub.textContent = fmtTime(entry.timestamp) + ` · 删除了 ${deletedCount} 个` +
           (errorCount > 0 ? ` · ${errorCount} 个失败` : '');
       } else {
-        detailSub.textContent = fmtTime(entry.timestamp) + ` · ${entry.checked} 个链接 · 用时 ${fmtDuration(entry.elapsed_secs || 0)}`;
+        detailSub.textContent = fmtTime(entry.timestamp) + ` · ${entry.checked} ${t('history.links')} · ${t('history.duration')} ${fmtDuration(entry.elapsed_secs || 0)}`;
       }
 
       // 复用当前区域渲染历史详情

@@ -85,6 +85,8 @@ const translations = {
     'history.filter.allAlive': '全部有效',
     'history.filter.newest': '最近优先',
     'history.filter.oldest': '最早优先',
+    'history.links': '个链接',
+    'history.duration': '用时',
 
     // Delete Modal
     'delete.confirm': '确认删除',
@@ -233,6 +235,8 @@ const translations = {
     'history.filter.allAlive': 'All Alive',
     'history.filter.newest': 'Newest First',
     'history.filter.oldest': 'Oldest First',
+    'history.links': 'links',
+    'history.duration': 'duration',
 
     // Delete Modal
     'delete.confirm': 'Confirm Delete',
@@ -381,6 +385,8 @@ const translations = {
     'history.filter.allAlive': 'すべて有効',
     'history.filter.newest': '新しい順',
     'history.filter.oldest': '古い順',
+    'history.links': 'リンク',
+    'history.duration': '所要時間',
 
     // Delete Modal
     'delete.confirm': '削除確認',
