@@ -92,6 +92,136 @@ fn with_state(
     warp::any().map(move || state.clone())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_delete_request_serialization() {
+        let request = DeleteRequest {
+            bookmarks: vec![
+                BookmarkToDelete {
+                    url: "https://example.com".to_string(),
+                    name: "Example".to_string(),
+                },
+            ],
+            request_id: "req123".to_string(),
+            timestamp: 1234567890,
+        };
+
+        let json = serde_json::to_string(&request).unwrap();
+        let deserialized: DeleteRequest = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized.request_id, "req123");
+        assert_eq!(deserialized.timestamp, 1234567890);
+        assert_eq!(deserialized.bookmarks.len(), 1);
+        assert_eq!(deserialized.bookmarks[0].url, "https://example.com");
+    }
+
+    #[test]
+    fn test_delete_response_serialization() {
+        let response = DeleteResponse {
+            request_id: "req456".to_string(),
+            status: "completed".to_string(),
+            deleted: 5,
+            errors: vec![
+                DeletionError {
+                    name: "Failed Bookmark".to_string(),
+                    url: "https://failed.com".to_string(),
+                    reason: "not_found".to_string(),
+                    message: "Bookmark not found".to_string(),
+                },
+            ],
+        };
+
+        let json = serde_json::to_string(&response).unwrap();
+        let deserialized: DeleteResponse = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(deserialized.request_id, "req456");
+        assert_eq!(deserialized.status, "completed");
+        assert_eq!(deserialized.deleted, 5);
+        assert_eq!(deserialized.errors.len(), 1);
+        assert_eq!(deserialized.errors[0].reason, "not_found");
+    }
+
+    #[test]
+    fn test_server_state_creation() {
+        let state = ServerState::new();
+        // Just verify it can be created without panicking
+        let _ = state.pending_request.clone();
+        let _ = state.result.clone();
+    }
+
+    #[test]
+    fn test_bookmark_to_delete_json_format() {
+        let bookmark = BookmarkToDelete {
+            url: "https://test.com".to_string(),
+            name: "Test Site".to_string(),
+        };
+
+        let json = serde_json::to_string(&bookmark).unwrap();
+        assert!(json.contains("https://test.com"));
+        assert!(json.contains("Test Site"));
+    }
+
+    #[test]
+    fn test_deletion_error_full_structure() {
+        let error = DeletionError {
+            name: "Problem Bookmark".to_string(),
+            url: "https://problem.com".to_string(),
+            reason: "permission_denied".to_string(),
+            message: "Extension lacks permission".to_string(),
+        };
+
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json["name"], "Problem Bookmark");
+        assert_eq!(json["url"], "https://problem.com");
+        assert_eq!(json["reason"], "permission_denied");
+        assert_eq!(json["message"], "Extension lacks permission");
+    }
+
+    #[test]
+    fn test_empty_bookmarks_list() {
+        let request = DeleteRequest {
+            bookmarks: vec![],
+            request_id: "empty".to_string(),
+            timestamp: 0,
+        };
+
+        let json = serde_json::to_string(&request).unwrap();
+        let deserialized: DeleteRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.bookmarks.len(), 0);
+    }
+
+    #[test]
+    fn test_multiple_deletion_errors() {
+        let response = DeleteResponse {
+            request_id: "multi_error".to_string(),
+            status: "partial".to_string(),
+            deleted: 3,
+            errors: vec![
+                DeletionError {
+                    name: "Error 1".to_string(),
+                    url: "https://err1.com".to_string(),
+                    reason: "timeout".to_string(),
+                    message: "Request timed out".to_string(),
+                },
+                DeletionError {
+                    name: "Error 2".to_string(),
+                    url: "https://err2.com".to_string(),
+                    reason: "not_found".to_string(),
+                    message: "Not found".to_string(),
+                },
+            ],
+        };
+
+        let json = serde_json::to_string(&response).unwrap();
+        let deserialized: DeleteResponse = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.errors.len(), 2);
+        assert_eq!(deserialized.deleted, 3);
+    }
+}
+
 async fn handle_pending(state: ServerState) -> Result<impl warp::Reply, warp::Rejection> {
     let pending = state.pending_request.lock().await;
     
