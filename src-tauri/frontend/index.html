@@ -164,6 +164,39 @@
       return div.innerHTML;
     }
 
+    // ── i18n: UI Text Rendering ──
+    // Update all static text elements with current locale
+    function renderUI() {
+      // Page header
+      document.querySelector('h1').textContent = t('app.title');
+      document.querySelector('.subtitle').textContent = t('app.subtitle');
+      document.title = t('app.title');
+
+      // Bookmark info card
+      document.querySelectorAll('.card h2')[0].textContent = t('bookmark.info');
+      document.querySelectorAll('.label')[0].textContent = t('bookmark.total');
+      document.querySelectorAll('.label')[1].textContent = t('bookmark.filePath');
+
+      // Scan control card
+      document.querySelectorAll('.card h2')[1].textContent = t('scan.control');
+      document.querySelector('label[for="scan-count"]').textContent = t('scan.count') + ':';
+      document.querySelector('label.checkbox').lastChild.textContent = ' ' + t('scan.skipChecked');
+      document.getElementById('scan-btn').textContent = t('scan.start');
+      document.getElementById('scan-all-btn').textContent = t('scan.startAll');
+
+      // Bookmark list card
+      document.getElementById('list-title').textContent = t('list.title');
+      document.querySelector('#back-to-list').textContent = t('history.back');
+
+      // Re-render dynamic content if needed
+      if (typeof renderBookmarkList === 'function' && allBookmarks.length > 0) {
+        renderBookmarkList();
+      }
+      if (typeof renderHistoryList === 'function') {
+        renderHistoryList();
+      }
+    }
+
     // ── DOM ──
     const totalUrlsEl = document.getElementById('total-urls');
     const filePathEl = document.getElementById('file-path');
@@ -959,6 +992,9 @@
     });
 
     // ── 初始化 ──
+    // Initialize UI text with current locale
+    renderUI();
+
     loadBookmarksInfo();
     loadBookmarkList();
     loadHistory();
