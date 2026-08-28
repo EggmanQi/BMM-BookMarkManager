@@ -70,6 +70,21 @@ const translations = {
     'history.deadCount': '失效',
     'history.deletedCount': '成功删除',
     'history.healthRate': '健康率',
+    'history.noData': '没有数据',
+    'history.deletedBookmarks': '已删除书签：',
+    'history.deleteFailed': '删除失败：',
+    'history.deletedAt': '删除时间',
+    'history.reason': '原因',
+    'history.count': '个',
+    'history.name': '名称',
+    'history.url': 'URL',
+    'history.status': '状态',
+    'history.statusCode': '状态码',
+    'history.aliveCount': '有效',
+    'history.filter.hasDead': '有失效',
+    'history.filter.allAlive': '全部有效',
+    'history.filter.newest': '最近优先',
+    'history.filter.oldest': '最早优先',
 
     // Delete Modal
     'delete.confirm': '确认删除',
@@ -108,6 +123,7 @@ const translations = {
     'network.msg.poor': '网络质量较差（平均 {latency}ms，失败率 {failRate}%）。建议：1) 稍后重试 2) 或使用保守参数（60秒超时 + 1并发）',
 
     // Time
+    'time.today': '今天',
     'time.recent7days': '最近 7 天',
     'time.recent30days': '最近 30 天',
     'time.all': '全部时间',
@@ -202,6 +218,21 @@ const translations = {
     'history.deadCount': 'Dead',
     'history.deletedCount': 'Deleted',
     'history.healthRate': 'Health Rate',
+    'history.noData': 'No data',
+    'history.deletedBookmarks': 'Deleted Bookmarks:',
+    'history.deleteFailed': 'Failed to Delete:',
+    'history.deletedAt': 'Deleted At',
+    'history.reason': 'Reason',
+    'history.count': '',
+    'history.name': 'Name',
+    'history.url': 'URL',
+    'history.status': 'Status',
+    'history.statusCode': 'Status Code',
+    'history.aliveCount': 'Alive',
+    'history.filter.hasDead': 'Has Dead',
+    'history.filter.allAlive': 'All Alive',
+    'history.filter.newest': 'Newest First',
+    'history.filter.oldest': 'Oldest First',
 
     // Delete Modal
     'delete.confirm': 'Confirm Delete',
@@ -240,6 +271,7 @@ const translations = {
     'network.msg.poor': 'Poor network quality (avg {latency}ms, {failRate}% fail rate). Recommendations: 1) Retry later 2) Or use conservative settings (60s timeout + 1 concurrency)',
 
     // Time
+    'time.today': 'Today',
     'time.recent7days': 'Last 7 Days',
     'time.recent30days': 'Last 30 Days',
     'time.all': 'All Time',
@@ -334,6 +366,21 @@ const translations = {
     'history.deadCount': '無効',
     'history.deletedCount': '削除成功',
     'history.healthRate': 'ヘルス率',
+    'history.noData': 'データがありません',
+    'history.deletedBookmarks': '削除されたブックマーク：',
+    'history.deleteFailed': '削除失敗：',
+    'history.deletedAt': '削除時刻',
+    'history.reason': '理由',
+    'history.count': '件',
+    'history.name': '名前',
+    'history.url': 'URL',
+    'history.status': 'ステータス',
+    'history.statusCode': 'ステータスコード',
+    'history.aliveCount': '有効',
+    'history.filter.hasDead': '無効あり',
+    'history.filter.allAlive': 'すべて有効',
+    'history.filter.newest': '新しい順',
+    'history.filter.oldest': '古い順',
 
     // Delete Modal
     'delete.confirm': '削除確認',
@@ -372,6 +419,7 @@ const translations = {
     'network.msg.poor': 'ネットワーク品質が不良です（平均{latency}ms、失敗率{failRate}%）。推奨：1) 後で再試行 2) または保守的な設定を使用（60秒タイムアウト + 1同時実行）',
 
     // Time
+    'time.today': '今日',
     'time.recent7days': '最近7日間',
     'time.recent30days': '最近30日間',
     'time.all': '全期間',

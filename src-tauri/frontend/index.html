@@ -222,6 +222,39 @@
         networkTitle.textContent = t('network.title');
       }
 
+      // History card
+      document.querySelectorAll('.card h2')[2].textContent = t('history.title');
+      document.getElementById('clear-history-btn').textContent = t('history.delete');
+
+      // History filter bar
+      const historyFilterBar = document.getElementById('history-filter-bar');
+      if (historyFilterBar) {
+        historyFilterBar.querySelectorAll('label')[0].textContent = t('history.time') + ':';
+        historyFilterBar.querySelectorAll('label')[1].textContent = t('status') + ':';
+        historyFilterBar.querySelectorAll('label')[2].textContent = t('sort') + ':';
+
+        const timeFilter = document.getElementById('filter-time');
+        if (timeFilter) {
+          timeFilter.options[0].text = t('time.all');
+          timeFilter.options[1].text = t('time.today');
+          timeFilter.options[2].text = t('time.recent7days');
+          timeFilter.options[3].text = t('time.recent30days');
+        }
+
+        const statusFilterHistory = document.getElementById('filter-status');
+        if (statusFilterHistory) {
+          statusFilterHistory.options[0].text = t('list.filter.all');
+          statusFilterHistory.options[1].text = t('history.filter.hasDead');
+          statusFilterHistory.options[2].text = t('history.filter.allAlive');
+        }
+
+        const sortFilterHistory = document.getElementById('filter-sort');
+        if (sortFilterHistory) {
+          sortFilterHistory.options[0].text = t('history.filter.newest');
+          sortFilterHistory.options[1].text = t('history.filter.oldest');
+        }
+      }
+
       // Re-render dynamic content if needed
       if (typeof renderBookmarkList === 'function' && allBookmarks.length > 0) {
         renderBookmarkList();
@@ -502,17 +535,17 @@
         const errors = entry.deletion_errors || [];
 
         if (!deletedItems.length && !errors.length) {
-          listArea.innerHTML = '<div class="empty-state">没有数据</div>';
+          listArea.innerHTML = `<div class="empty-state">${escapeHtml(t('history.noData'))}</div>`;
           return;
         }
 
-        let html = `<h3 style="color:#e94560;margin-bottom:16px;">删除历史详情</h3>`;
-        html += `<p style="margin-bottom:12px;">时间: ${fmtTime(entry.timestamp)}</p>`;
-        html += `<p style="margin-bottom:12px;">成功删除: ${entry.deleted_count || 0} 个</p>`;
+        let html = `<h3 style="color:#e94560;margin-bottom:16px;">${escapeHtml(t('history.deleteDetail'))}</h3>`;
+        html += `<p style="margin-bottom:12px;">${escapeHtml(t('history.time'))}: ${fmtTime(entry.timestamp)}</p>`;
+        html += `<p style="margin-bottom:12px;">${escapeHtml(t('history.deletedCount'))}: ${entry.deleted_count || 0} ${escapeHtml(t('history.count'))}</p>`;
 
         if (deletedItems.length > 0) {
-          html += `<h4 style="margin-top:20px;margin-bottom:8px;">已删除书签：</h4>`;
-          html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>删除时间</th></tr></thead><tbody>`;
+          html += `<h4 style="margin-top:20px;margin-bottom:8px;">${escapeHtml(t('history.deletedBookmarks'))}</h4>`;
+          html += `<table><thead><tr><th>#</th><th>${escapeHtml(t('history.name'))}</th><th>${escapeHtml(t('history.url'))}</th><th>${escapeHtml(t('history.deletedAt'))}</th></tr></thead><tbody>`;
           deletedItems.forEach((item, i) => {
             html += `<tr><td>${i+1}</td>
               <td title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</td>
@@ -523,8 +556,8 @@
         }
 
         if (errors.length > 0) {
-          html += `<h4 style="margin-top:20px;margin-bottom:8px;color:#e94560;">删除失败：</h4>`;
-          html += `<table><thead><tr><th>#</th><th>名称</th><th>URL</th><th>原因</th></tr></thead><tbody>`;
+          html += `<h4 style="margin-top:20px;margin-bottom:8px;color:#e94560;">${escapeHtml(t('history.deleteFailed'))}</h4>`;
+          html += `<table><thead><tr><th>#</th><th>${escapeHtml(t('history.name'))}</th><th>${escapeHtml(t('history.url'))}</th><th>${escapeHtml(t('history.reason'))}</th></tr></thead><tbody>`;
           errors.forEach((err, i) => {
             html += `<tr><td>${i+1}</td>
               <td title="${escapeHtml(err.name)}">${escapeHtml(err.name)}</td>
@@ -543,29 +576,30 @@
 
       // 渲染扫描历史详情
       if (!entry || !entry.items || !entry.items.length) {
-        listArea.innerHTML = '<div class="empty-state">没有数据</div>';
+        listArea.innerHTML = `<div class="empty-state">${escapeHtml(t('history.noData'))}</div>`;
         return;
       }
       let html = `<table>
-        <thead><tr><th>#</th><th>名称</th><th>URL</th><th>状态</th><th>状态码</th></tr></thead><tbody>`;
+        <thead><tr><th>#</th><th>${escapeHtml(t('history.name'))}</th><th>${escapeHtml(t('history.url'))}</th><th>${escapeHtml(t('history.status'))}</th><th>${escapeHtml(t('history.statusCode'))}</th></tr></thead><tbody>`;
       entry.items.forEach((item, i) => {
         const cls = item.is_dead ? 'status-dead' : 'status-alive';
         const icon = item.is_dead ? '❌' : '✅';
+        const statusText = item.is_dead ? t('status.dead') : t('status.alive');
         const code = item.status_code !== null ? item.status_code : '-';
         html += `<tr><td>${i+1}</td>
           <td title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</td>
           <td class="url-cell" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</td>
-          <td class="${cls}">${icon} ${item.is_dead ? '失效' : '有效'}</td>
+          <td class="${cls}">${icon} ${escapeHtml(statusText)}</td>
           <td>${code}</td></tr>`;
       });
       html += '</tbody></table>';
       const alive = entry.checked - entry.dead_count;
       html += `<div class="stats-row">
-        <span class="total">总书签: ${entry.total}</span>
-        <span>已检测: ${entry.checked}</span>
-        <span class="dead">失效: ${entry.dead_count}</span>
-        <span class="alive">有效: ${alive}</span>
-        ${entry.checked > 0 ? `<span>健康率: ${(alive/entry.checked*100).toFixed(1)}%</span>` : ''}
+        <span class="total">${escapeHtml(t('history.totalBookmarks'))}: ${entry.total}</span>
+        <span>${escapeHtml(t('history.checked'))}: ${entry.checked}</span>
+        <span class="dead">${escapeHtml(t('history.deadCount'))}: ${entry.dead_count}</span>
+        <span class="alive">${escapeHtml(t('history.aliveCount'))}: ${alive}</span>
+        ${entry.checked > 0 ? `<span>${escapeHtml(t('history.healthRate'))}: ${(alive/entry.checked*100).toFixed(1)}%</span>` : ''}
       </div>`;
       listArea.innerHTML = html;
       listArea.querySelectorAll('.url-cell').forEach(el => {
@@ -606,7 +640,7 @@
     function renderHistory(activeId) {
       const filtered = getFilteredHistory();
       if (!historyData.length) {
-        historyArea.innerHTML = '<div class="empty-state">暂无扫描历史</div>';
+        historyArea.innerHTML = `<div class="empty-state">${escapeHtml(t('history.empty'))}</div>`;
         historyFilterBar.style.display = 'none';
         clearHistoryBtn.style.display = 'none';
         return;
