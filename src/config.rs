@@ -69,6 +69,13 @@ impl Config {
 mod tests {
     use super::*;
 
+    fn clean_env_vars() {
+        std::env::remove_var("BMM_HTTP_TIMEOUT");
+        std::env::remove_var("BMM_CLI_SAMPLE_SIZE");
+        std::env::remove_var("BMM_DESKTOP_CONCURRENCY");
+        std::env::remove_var("BMM_MAX_HISTORY");
+    }
+
     #[test]
     fn test_default_config() {
         let config = Config::default();
@@ -82,5 +89,46 @@ mod tests {
     fn test_new_config() {
         let config = Config::new();
         assert_eq!(config.http_timeout, Duration::from_secs(20));
+    }
+
+    /// Note: This test modifies process-wide environment variables.
+    /// Run with `cargo test -- --test-threads=1` if experiencing flakiness.
+    #[test]
+    fn test_from_env_comprehensive() {
+        clean_env_vars();
+
+        // Test 1: All environment variables set
+        std::env::set_var("BMM_HTTP_TIMEOUT", "45");
+        std::env::set_var("BMM_CLI_SAMPLE_SIZE", "25");
+        std::env::set_var("BMM_DESKTOP_CONCURRENCY", "8");
+        std::env::set_var("BMM_MAX_HISTORY", "50");
+
+        let config = Config::from_env();
+        assert_eq!(config.http_timeout, Duration::from_secs(45));
+        assert_eq!(config.cli_sample_size, 25);
+        assert_eq!(config.desktop_concurrency, 8);
+        assert_eq!(config.max_history_entries, 50);
+
+        clean_env_vars();
+
+        // Test 2: Invalid values fallback to defaults
+        std::env::set_var("BMM_HTTP_TIMEOUT", "invalid");
+        std::env::set_var("BMM_CLI_SAMPLE_SIZE", "not_a_number");
+        let config = Config::from_env();
+        assert_eq!(config.http_timeout, Duration::from_secs(20));
+        assert_eq!(config.cli_sample_size, 10);
+
+        clean_env_vars();
+
+        // Test 3: Partial configuration (only some vars set)
+        std::env::set_var("BMM_HTTP_TIMEOUT", "30");
+        std::env::set_var("BMM_MAX_HISTORY", "100");
+        let config = Config::from_env();
+        assert_eq!(config.http_timeout, Duration::from_secs(30));
+        assert_eq!(config.cli_sample_size, 10); // default
+        assert_eq!(config.desktop_concurrency, 5); // default
+        assert_eq!(config.max_history_entries, 100);
+
+        clean_env_vars();
     }
 }
