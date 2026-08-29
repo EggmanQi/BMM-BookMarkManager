@@ -222,8 +222,8 @@
         networkTitle.textContent = t('network.title');
       }
 
-      // History card
-      document.querySelectorAll('.card h2')[2].textContent = t('history.title');
+      // History card (index 3: 书签信息[0], 扫描控制[1], 历史详情[2], 扫描历史[3])
+      document.querySelectorAll('.card h2')[3].textContent = t('history.title');
       document.getElementById('clear-history-btn').textContent = t('history.delete');
 
       // History filter bar
