@@ -94,7 +94,7 @@
     <!-- 历史记录 -->
     <div class="card">
       <div class="card-header">
-        <h2>扫描历史</h2>
+        <h2 id="history-title">扫描历史</h2>
         <button id="clear-history-btn" class="small secondary" style="display:none">清除历史</button>
       </div>
       <div class="filter-bar" id="history-filter-bar" style="display:none">
@@ -222,8 +222,11 @@
         networkTitle.textContent = t('network.title');
       }
 
-      // History card (index 3: 书签信息[0], 扫描控制[1], 历史详情[2], 扫描历史[3])
-      document.querySelectorAll('.card h2')[3].textContent = t('history.title');
+      // History card
+      const historyTitle = document.getElementById('history-title');
+      if (historyTitle) {
+        historyTitle.textContent = t('history.title');
+      }
       document.getElementById('clear-history-btn').textContent = t('history.delete');
 
       // History filter bar
