@@ -1,0 +1,64 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Main gradient: deep blue-gray to coral -->
+    <linearGradient id="mainGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#2D3E50;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#E94560;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Bookmark gradient: lighter blue -->
+    <linearGradient id="bookmarkGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#4A90E2;stop-opacity:0.9" />
+      <stop offset="100%" style="stop-color:#2D3E50;stop-opacity:0.8" />
+    </linearGradient>
+
+    <!-- Subtle shadow -->
+    <filter id="softShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+      <feOffset dx="0" dy="2" result="offsetblur"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.3"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background circle (optional, for app icon) -->
+  <circle cx="256" cy="256" r="240" fill="#FFF8F0" opacity="0"/>
+
+  <!-- Main container - rounded rectangle -->
+  <rect x="96" y="80" width="320" height="352" rx="48" ry="48"
+        fill="url(#mainGradient)" filter="url(#softShadow)"/>
+
+  <!-- Three stacked bookmarks -->
+  <!-- Bookmark 1 (left) -->
+  <g opacity="0.85">
+    <rect x="140" y="140" width="64" height="240" rx="8" ry="8" fill="url(#bookmarkGradient)"/>
+    <polygon points="172,380 156,360 188,360" fill="#1A2530"/>
+  </g>
+
+  <!-- Bookmark 2 (center) -->
+  <g opacity="0.90">
+    <rect x="224" y="140" width="64" height="240" rx="8" ry="8" fill="url(#bookmarkGradient)"/>
+    <polygon points="256,380 240,360 272,360" fill="#1A2530"/>
+  </g>
+
+  <!-- Bookmark 3 (right) -->
+  <g opacity="0.95">
+    <rect x="308" y="140" width="64" height="240" rx="8" ry="8" fill="url(#bookmarkGradient)"/>
+    <polygon points="340,380 324,360 356,360" fill="#1A2530"/>
+  </g>
+
+  <!-- Letter "B" overlay (subtle) -->
+  <text x="256" y="280" font-family="'SF Pro Display', 'Helvetica Neue', Arial, sans-serif"
+        font-size="160" font-weight="700" text-anchor="middle"
+        fill="rgba(255,255,255,0.25)" letter-spacing="-4">B</text>
+
+  <!-- Accent dot (top right, represents "active management") -->
+  <circle cx="380" cy="116" r="20" fill="#E94560">
+    <animate attributeName="opacity" values="1;0.6;1" dur="2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

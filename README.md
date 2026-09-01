@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="assets/logo.png" width="128" height="128" alt="BMM Logo">
+
 📚 智能书签管理工具 - 自动检测失效链接并同步删除到 Chrome
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%203.0-blue.svg)](LICENSE)
@@ -332,6 +334,7 @@ cargo test
 - [Warp](https://github.com/seanmonstar/warp) - Web 框架
 - [Tracing](https://github.com/tokio-rs/tracing) - 日志系统
 - Chrome Extensions API - 浏览器集成
+- [Recraft.ai](https://www.recraft.ai) - Logo 设计与 AI 生成
 
 ---
 
