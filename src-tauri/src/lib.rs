@@ -3,9 +3,10 @@ mod bookmark_server;
 
 use history::{filter_bookmarks_for_scan, urls_with_latest_alive};
 use mark_marker_mm::bookmarks::{self, extract_all_urls};
-use mark_marker_mm::checker::LinkChecker;
+use mark_marker_mm::checker::{LinkChecker, extract_domain, check_domain_health};
 use mark_marker_mm::network_quality::{NetworkQualityChecker, NetworkQualityReport};
 use tauri::Manager;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -19,6 +20,14 @@ pub struct ScanItem {
     pub status: String,
     pub is_dead: bool,
     pub status_code: Option<u16>,
+
+    // 新增字段：域名健康检测
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,              // 提取的域名
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain_reachable: Option<bool>,      // 域名是否可达（仅对失效书签检测）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain_checked_at: Option<u64>,      // 域名检测时间戳
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -94,6 +103,18 @@ pub struct ScanProgress {
 static SCAN_PROGRESS: LazyLock<Mutex<Option<ScanProgress>>> =
     LazyLock::new(|| Mutex::new(None));
 static SCAN_ABORT: AtomicBool = AtomicBool::new(false);
+
+// ── 域名健康缓存（用于避免重复检测）────────────────────
+
+#[derive(Debug, Clone)]
+struct DomainHealth {
+    domain: String,
+    is_reachable: bool,
+    checked_at: u64,
+}
+
+static DOMAIN_HEALTH_CACHE: LazyLock<Mutex<HashMap<String, DomainHealth>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ── HTTP 服务器状态（用于与 Chrome Extension 通信） ───────
 
@@ -331,6 +352,9 @@ async fn start_scan(
                         status: r.message,
                         is_dead: r.is_dead,
                         status_code: r.status_code,
+                        domain: None,              // 稍后对失效书签进行域名检测
+                        domain_reachable: None,
+                        domain_checked_at: None,
                     })
                 }));
             }
@@ -353,6 +377,78 @@ async fn start_scan(
                         }
                         p.items.push(item);
                     }
+                }
+            }
+        }
+
+        // 对失效书签进行域名健康检测
+        {
+            let mut prog = SCAN_PROGRESS.lock().unwrap();
+            if let Some(ref mut p) = *prog {
+                // 筛选出 404/410 的失效书签
+                let dead_bookmarks: Vec<usize> = p.items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        item.is_dead && (item.status_code == Some(404) || item.status_code == Some(410))
+                    })
+                    .map(|(idx, _)| idx)
+                    .collect();
+
+                if !dead_bookmarks.is_empty() {
+                    tracing::info!("开始检测 {} 个失效书签的域名健康状态", dead_bookmarks.len());
+
+                    // 使用 reqwest::Client 进行域名检测
+                    let client = reqwest::Client::new();
+                    let current_timestamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+
+                    for idx in dead_bookmarks {
+                        if let Some(item) = p.items.get_mut(idx) {
+                            if let Some(domain) = extract_domain(&item.url) {
+                                // 检查缓存
+                                let cached = {
+                                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                                    cache.get(&domain).cloned()
+                                };
+
+                                let is_reachable = if let Some(health) = cached {
+                                    // 缓存 5 分钟内有效
+                                    if current_timestamp - health.checked_at < 300 {
+                                        health.is_reachable
+                                    } else {
+                                        // 缓存过期，重新检测
+                                        check_domain_health(&domain, &client).await.unwrap_or(false)
+                                    }
+                                } else {
+                                    // 无缓存，执行检测
+                                    check_domain_health(&domain, &client).await.unwrap_or(false)
+                                };
+
+                                // 更新缓存
+                                {
+                                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                                    cache.insert(
+                                        domain.clone(),
+                                        DomainHealth {
+                                            domain: domain.clone(),
+                                            is_reachable,
+                                            checked_at: current_timestamp,
+                                        }
+                                    );
+                                }
+
+                                // 更新 ScanItem
+                                item.domain = Some(domain);
+                                item.domain_reachable = Some(is_reachable);
+                                item.domain_checked_at = Some(current_timestamp);
+                            }
+                        }
+                    }
+
+                    tracing::info!("域名健康检测完成");
                 }
             }
         }
@@ -485,6 +581,9 @@ async fn start_scan_with_params(
                         status: r.message,
                         is_dead: r.is_dead,
                         status_code: r.status_code,
+                        domain: None,              // 稍后对失效书签进行域名检测
+                        domain_reachable: None,
+                        domain_checked_at: None,
                     })
                 }));
             }
@@ -507,6 +606,78 @@ async fn start_scan_with_params(
                         }
                         p.items.push(item);
                     }
+                }
+            }
+        }
+
+        // 对失效书签进行域名健康检测
+        {
+            let mut prog = SCAN_PROGRESS.lock().unwrap();
+            if let Some(ref mut p) = *prog {
+                // 筛选出 404/410 的失效书签
+                let dead_bookmarks: Vec<usize> = p.items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        item.is_dead && (item.status_code == Some(404) || item.status_code == Some(410))
+                    })
+                    .map(|(idx, _)| idx)
+                    .collect();
+
+                if !dead_bookmarks.is_empty() {
+                    tracing::info!("开始检测 {} 个失效书签的域名健康状态", dead_bookmarks.len());
+
+                    // 使用 reqwest::Client 进行域名检测
+                    let client = reqwest::Client::new();
+                    let current_timestamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+
+                    for idx in dead_bookmarks {
+                        if let Some(item) = p.items.get_mut(idx) {
+                            if let Some(domain) = extract_domain(&item.url) {
+                                // 检查缓存
+                                let cached = {
+                                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                                    cache.get(&domain).cloned()
+                                };
+
+                                let is_reachable = if let Some(health) = cached {
+                                    // 缓存 5 分钟内有效
+                                    if current_timestamp - health.checked_at < 300 {
+                                        health.is_reachable
+                                    } else {
+                                        // 缓存过期，重新检测
+                                        check_domain_health(&domain, &client).await.unwrap_or(false)
+                                    }
+                                } else {
+                                    // 无缓存，执行检测
+                                    check_domain_health(&domain, &client).await.unwrap_or(false)
+                                };
+
+                                // 更新缓存
+                                {
+                                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                                    cache.insert(
+                                        domain.clone(),
+                                        DomainHealth {
+                                            domain: domain.clone(),
+                                            is_reachable,
+                                            checked_at: current_timestamp,
+                                        }
+                                    );
+                                }
+
+                                // 更新 ScanItem
+                                item.domain = Some(domain);
+                                item.domain_reachable = Some(is_reachable);
+                                item.domain_checked_at = Some(current_timestamp);
+                            }
+                        }
+                    }
+
+                    tracing::info!("域名健康检测完成");
                 }
             }
         }

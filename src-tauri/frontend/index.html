@@ -164,6 +164,12 @@
       return div.innerHTML;
     }
 
+    // 打开域名首页
+    function openDomain(domain) {
+      if (!domain) return;
+      window.open(`https://${domain}/`, '_blank');
+    }
+
     // ── i18n: UI Text Rendering ──
     // Update all static text elements with current locale
     function renderUI() {
@@ -407,7 +413,8 @@
         <thead><tr>
           <th style="width: 40px;"><input type="checkbox" id="select-all-bookmarks" /></th>
           <th class="sortable" data-sort="name" style="width: 30%;">${t('table.name')}</th>
-          <th style="width: 50%;">${t('table.url')}</th>
+          <th style="width: 40%;">${t('table.url')}</th>
+          <th style="width: 140px;">状态</th>
           <th class="sortable" data-sort="scan" style="width: 80px;">${t('table.lastScanned')}</th>
         </tr></thead><tbody>`;
 
@@ -418,15 +425,26 @@
         else { statusCls = 'row-status-pending'; }
 
         // URL 截断显示
-        const maxUrlLength = 60;
+        const maxUrlLength = 50;
         const displayUrl = b.url.length > maxUrlLength
           ? b.url.substring(0, maxUrlLength) + '...'
           : b.url;
+
+        // 域名健康标识
+        let domainHealthBadge = '';
+        if (b.is_dead && b.domain_reachable !== null && b.domain_reachable !== undefined) {
+          if (b.domain_reachable) {
+            domainHealthBadge = `<span class="domain-health-badge reachable" onclick="openDomain('${escapeHtml(b.domain)}')">🟢 域名存活</span>`;
+          } else {
+            domainHealthBadge = `<span class="domain-health-badge unreachable">🔴 域名不可达</span>`;
+          }
+        }
 
         html += `<tr class="${statusCls}">
           <td><input type="checkbox" class="bookmark-checkbox" data-url="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" /></td>
           <td class="name-cell" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</td>
           <td class="url-cell" data-url="${escapeHtml(b.url)}" title="${escapeHtml(b.url)}">${escapeHtml(displayUrl)}</td>
+          <td class="status-cell">${domainHealthBadge}</td>
           <td class="time-cell">${fmtTime(b.last_scanned)}</td>
         </tr>`;
       });
