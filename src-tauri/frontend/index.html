@@ -801,10 +801,10 @@
                 </table>
 
                 <div class="domain-actions">
-                  <button onclick="openDomain('${escapeHtml(agg.domain)}')">
+                  <button onclick="openDomain('${agg.domain}')">
                     🌐 访问域名首页
                   </button>
-                  <button onclick="deleteDeadBookmarksForDomain('${escapeHtml(agg.domain)}')"
+                  <button onclick="deleteDeadBookmarksForDomain('${agg.domain}')"
                           ${agg.dead_count === 0 ? 'disabled' : ''}
                           style="background: var(--color-error);">
                     🗑️ 删除该域名所有失效书签 (${agg.dead_count})
