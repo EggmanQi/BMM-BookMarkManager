@@ -102,6 +102,8 @@ impl LinkChecker {
     pub fn with_config(config: &crate::config::Config) -> Self {
         let client = reqwest::Client::builder()
             .timeout(config.http_timeout)
+            .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .expect("failed to build HTTP client");
         LinkChecker {

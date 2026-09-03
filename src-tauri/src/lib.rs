@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+use reqwest;
 
 // ── 数据结构 ──────────────────────────────────────────
 
@@ -85,6 +86,16 @@ pub struct BookmarksInfo {
     pub total_urls: usize,
     pub file_path: String,
     pub file_exists: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DomainAggregation {
+    pub domain: String,
+    pub total_bookmarks: usize,
+    pub alive_count: usize,
+    pub dead_count: usize,
+    pub domain_reachable: Option<bool>,
+    pub bookmarks: Vec<ScanItem>,
 }
 
 // ── 全局扫描状态（后台扫描用） ────────────────────────
@@ -382,75 +393,82 @@ async fn start_scan(
         }
 
         // 对失效书签进行域名健康检测
-        {
-            let mut prog = SCAN_PROGRESS.lock().unwrap();
-            if let Some(ref mut p) = *prog {
-                // 筛选出 404/410 的失效书签
-                let dead_bookmarks: Vec<usize> = p.items
+        // 阶段1：收集需要检测的域名（在锁内）
+        let domains_to_check: Vec<(usize, String)> = {
+            let prog = SCAN_PROGRESS.lock().unwrap();
+            if let Some(ref p) = *prog {
+                p.items
                     .iter()
                     .enumerate()
                     .filter(|(_, item)| {
                         item.is_dead && (item.status_code == Some(404) || item.status_code == Some(410))
                     })
-                    .map(|(idx, _)| idx)
-                    .collect();
+                    .filter_map(|(idx, item)| {
+                        extract_domain(&item.url).map(|domain| (idx, domain))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
 
-                if !dead_bookmarks.is_empty() {
-                    tracing::info!("开始检测 {} 个失效书签的域名健康状态", dead_bookmarks.len());
+        // 阶段2：异步检测域名（在锁外）
+        if !domains_to_check.is_empty() {
+            tracing::info!("开始检测 {} 个失效书签的域名健康状态", domains_to_check.len());
 
-                    // 使用 reqwest::Client 进行域名检测
-                    let client = reqwest::Client::new();
-                    let current_timestamp = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs();
+            let client = reqwest::Client::new();
+            let current_timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
 
-                    for idx in dead_bookmarks {
+            for (idx, domain) in domains_to_check {
+                // 检查缓存
+                let cached = {
+                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                    cache.get(&domain).cloned()
+                };
+
+                let is_reachable = if let Some(health) = cached {
+                    // 缓存 5 分钟内有效
+                    if current_timestamp - health.checked_at < 300 {
+                        health.is_reachable
+                    } else {
+                        // 缓存过期，重新检测
+                        check_domain_health(&domain, &client).await.unwrap_or(false)
+                    }
+                } else {
+                    // 无缓存，执行检测
+                    check_domain_health(&domain, &client).await.unwrap_or(false)
+                };
+
+                // 更新缓存
+                {
+                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                    cache.insert(
+                        domain.clone(),
+                        DomainHealth {
+                            domain: domain.clone(),
+                            is_reachable,
+                            checked_at: current_timestamp,
+                        }
+                    );
+                }
+
+                // 阶段3：更新结果（在锁内，每次检测后立即更新）
+                {
+                    let mut prog = SCAN_PROGRESS.lock().unwrap();
+                    if let Some(ref mut p) = *prog {
                         if let Some(item) = p.items.get_mut(idx) {
-                            if let Some(domain) = extract_domain(&item.url) {
-                                // 检查缓存
-                                let cached = {
-                                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
-                                    cache.get(&domain).cloned()
-                                };
-
-                                let is_reachable = if let Some(health) = cached {
-                                    // 缓存 5 分钟内有效
-                                    if current_timestamp - health.checked_at < 300 {
-                                        health.is_reachable
-                                    } else {
-                                        // 缓存过期，重新检测
-                                        check_domain_health(&domain, &client).await.unwrap_or(false)
-                                    }
-                                } else {
-                                    // 无缓存，执行检测
-                                    check_domain_health(&domain, &client).await.unwrap_or(false)
-                                };
-
-                                // 更新缓存
-                                {
-                                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
-                                    cache.insert(
-                                        domain.clone(),
-                                        DomainHealth {
-                                            domain: domain.clone(),
-                                            is_reachable,
-                                            checked_at: current_timestamp,
-                                        }
-                                    );
-                                }
-
-                                // 更新 ScanItem
-                                item.domain = Some(domain);
-                                item.domain_reachable = Some(is_reachable);
-                                item.domain_checked_at = Some(current_timestamp);
-                            }
+                            item.domain = Some(domain);
+                            item.domain_reachable = Some(is_reachable);
+                            item.domain_checked_at = Some(current_timestamp);
                         }
                     }
-
-                    tracing::info!("域名健康检测完成");
                 }
             }
+
+            tracing::info!("域名健康检测完成");
         }
 
         // 计算用时并保存历史
@@ -611,75 +629,82 @@ async fn start_scan_with_params(
         }
 
         // 对失效书签进行域名健康检测
-        {
-            let mut prog = SCAN_PROGRESS.lock().unwrap();
-            if let Some(ref mut p) = *prog {
-                // 筛选出 404/410 的失效书签
-                let dead_bookmarks: Vec<usize> = p.items
+        // 阶段1：收集需要检测的域名（在锁内）
+        let domains_to_check: Vec<(usize, String)> = {
+            let prog = SCAN_PROGRESS.lock().unwrap();
+            if let Some(ref p) = *prog {
+                p.items
                     .iter()
                     .enumerate()
                     .filter(|(_, item)| {
                         item.is_dead && (item.status_code == Some(404) || item.status_code == Some(410))
                     })
-                    .map(|(idx, _)| idx)
-                    .collect();
+                    .filter_map(|(idx, item)| {
+                        extract_domain(&item.url).map(|domain| (idx, domain))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
 
-                if !dead_bookmarks.is_empty() {
-                    tracing::info!("开始检测 {} 个失效书签的域名健康状态", dead_bookmarks.len());
+        // 阶段2：异步检测域名（在锁外）
+        if !domains_to_check.is_empty() {
+            tracing::info!("开始检测 {} 个失效书签的域名健康状态", domains_to_check.len());
 
-                    // 使用 reqwest::Client 进行域名检测
-                    let client = reqwest::Client::new();
-                    let current_timestamp = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs();
+            let client = reqwest::Client::new();
+            let current_timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
 
-                    for idx in dead_bookmarks {
+            for (idx, domain) in domains_to_check {
+                // 检查缓存
+                let cached = {
+                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                    cache.get(&domain).cloned()
+                };
+
+                let is_reachable = if let Some(health) = cached {
+                    // 缓存 5 分钟内有效
+                    if current_timestamp - health.checked_at < 300 {
+                        health.is_reachable
+                    } else {
+                        // 缓存过期，重新检测
+                        check_domain_health(&domain, &client).await.unwrap_or(false)
+                    }
+                } else {
+                    // 无缓存，执行检测
+                    check_domain_health(&domain, &client).await.unwrap_or(false)
+                };
+
+                // 更新缓存
+                {
+                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
+                    cache.insert(
+                        domain.clone(),
+                        DomainHealth {
+                            domain: domain.clone(),
+                            is_reachable,
+                            checked_at: current_timestamp,
+                        }
+                    );
+                }
+
+                // 阶段3：更新结果（在锁内，每次检测后立即更新）
+                {
+                    let mut prog = SCAN_PROGRESS.lock().unwrap();
+                    if let Some(ref mut p) = *prog {
                         if let Some(item) = p.items.get_mut(idx) {
-                            if let Some(domain) = extract_domain(&item.url) {
-                                // 检查缓存
-                                let cached = {
-                                    let cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
-                                    cache.get(&domain).cloned()
-                                };
-
-                                let is_reachable = if let Some(health) = cached {
-                                    // 缓存 5 分钟内有效
-                                    if current_timestamp - health.checked_at < 300 {
-                                        health.is_reachable
-                                    } else {
-                                        // 缓存过期，重新检测
-                                        check_domain_health(&domain, &client).await.unwrap_or(false)
-                                    }
-                                } else {
-                                    // 无缓存，执行检测
-                                    check_domain_health(&domain, &client).await.unwrap_or(false)
-                                };
-
-                                // 更新缓存
-                                {
-                                    let mut cache = DOMAIN_HEALTH_CACHE.lock().unwrap();
-                                    cache.insert(
-                                        domain.clone(),
-                                        DomainHealth {
-                                            domain: domain.clone(),
-                                            is_reachable,
-                                            checked_at: current_timestamp,
-                                        }
-                                    );
-                                }
-
-                                // 更新 ScanItem
-                                item.domain = Some(domain);
-                                item.domain_reachable = Some(is_reachable);
-                                item.domain_checked_at = Some(current_timestamp);
-                            }
+                            item.domain = Some(domain);
+                            item.domain_reachable = Some(is_reachable);
+                            item.domain_checked_at = Some(current_timestamp);
                         }
                     }
-
-                    tracing::info!("域名健康检测完成");
                 }
             }
+
+            tracing::info!("域名健康检测完成");
         }
 
         // 计算用时并保存历史
@@ -829,6 +854,52 @@ fn get_aggregated_bookmarks() -> Vec<BookmarkStatus> {
         .collect()
 }
 
+/// 获取按域名聚合的书签健康状况
+#[tauri::command]
+fn get_domain_aggregations() -> Result<Vec<DomainAggregation>, String> {
+    let history = load_history();
+    let latest = history::latest_scan_by_url(&history);
+
+    // 按域名分组
+    let mut domain_map: HashMap<String, Vec<ScanItem>> = HashMap::new();
+
+    for (url, item) in latest {
+        if let Some(domain) = extract_domain(&url) {
+            domain_map
+                .entry(domain)
+                .or_insert_with(Vec::new)
+                .push(item.clone());
+        }
+    }
+
+    // 生成聚合数据
+    let mut aggregations: Vec<DomainAggregation> = domain_map
+        .into_iter()
+        .map(|(domain, bookmarks)| {
+            let alive_count = bookmarks.iter().filter(|b| !b.is_dead).count();
+            let dead_count = bookmarks.iter().filter(|b| b.is_dead).count();
+            let domain_reachable = bookmarks
+                .iter()
+                .find(|b| b.domain_reachable.is_some())
+                .and_then(|b| b.domain_reachable);
+
+            DomainAggregation {
+                domain,
+                total_bookmarks: bookmarks.len(),
+                alive_count,
+                dead_count,
+                domain_reachable,
+                bookmarks,
+            }
+        })
+        .collect();
+
+    // 按失效数量排序（失效多的在前）
+    aggregations.sort_by(|a, b| b.dead_count.cmp(&a.dead_count));
+
+    Ok(aggregations)
+}
+
 /// 关闭扫描弹出窗口
 #[tauri::command]
 fn close_popup(app_handle: tauri::AppHandle) {
@@ -904,6 +975,179 @@ async fn delete_bookmarks(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// 诊断结果
+#[derive(Debug, Clone, serde::Serialize)]
+struct DiagnoseResult {
+    log: String,
+    is_dead: bool,
+    status_code: Option<u16>,
+    message: String,
+}
+
+/// 诊断链接检测 - 返回详细的检测信息和结果
+#[tauri::command]
+async fn diagnose_link(url: String) -> Result<DiagnoseResult, String> {
+    use mark_marker_mm::checker::LinkChecker;
+
+    let checker = LinkChecker::new();
+    let mut log = String::new();
+
+    log.push_str(&format!("🔍 诊断链接: {}\n\n", url));
+
+    // 1. URL 解析
+    log.push_str("步骤 1: URL 解析\n");
+    match reqwest::Url::parse(&url) {
+        Ok(parsed) => {
+            log.push_str(&format!("  ✅ 协议: {}\n", parsed.scheme()));
+            log.push_str(&format!("  ✅ 域名: {:?}\n", parsed.host_str()));
+            log.push_str(&format!("  ✅ 路径: {}\n\n", parsed.path()));
+        }
+        Err(e) => {
+            log.push_str(&format!("  ❌ 解析失败: {}\n\n", e));
+            return Ok(DiagnoseResult {
+                log,
+                is_dead: true,
+                status_code: None,
+                message: format!("URL 解析失败: {}", e),
+            });
+        }
+    }
+
+    // 2. HEAD 请求测试
+    log.push_str("步骤 2: HEAD 请求\n");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .unwrap();
+
+    match client.head(&url).send().await {
+        Ok(resp) => {
+            log.push_str(&format!("  ✅ 状态码: {}\n", resp.status()));
+            log.push_str(&format!("  ✅ 最终URL: {}\n", resp.url()));
+            if resp.url().as_str() != url {
+                log.push_str("  🔄 发生了重定向\n");
+            }
+            log.push_str("\n");
+        }
+        Err(e) => {
+            log.push_str(&format!("  ❌ HEAD 失败: {}\n\n", e));
+        }
+    }
+
+    // 3. GET 请求测试
+    log.push_str("步骤 3: GET 请求\n");
+    match client.get(&url).send().await {
+        Ok(resp) => {
+            log.push_str(&format!("  ✅ 状态码: {}\n", resp.status()));
+            log.push_str(&format!("  ✅ 最终URL: {}\n", resp.url()));
+            log.push_str(&format!("  ✅ Content-Type: {:?}\n\n", resp.headers().get("content-type")));
+        }
+        Err(e) => {
+            log.push_str(&format!("  ❌ GET 失败: {}\n\n", e));
+        }
+    }
+
+    // 4. 当前检测逻辑结果
+    log.push_str("步骤 4: 当前检测逻辑结果\n");
+    let result = checker.check(&url).await;
+    log.push_str(&format!("  状态: {}\n", if result.is_dead { "❌ 失效" } else { "✅ 正常" }));
+    log.push_str(&format!("  消息: {}\n", result.message));
+    log.push_str(&format!("  状态码: {:?}\n", result.status_code));
+
+    Ok(DiagnoseResult {
+        log,
+        is_dead: result.is_dead,
+        status_code: result.status_code,
+        message: result.message,
+    })
+}
+
+/// 手动更新单个书签的检测结果
+#[tauri::command]
+fn update_bookmark_result(
+    url: String,
+    is_dead: bool,
+    status_code: Option<u16>,
+    message: String,
+) -> Result<(), String> {
+    let mut entries = load_history();
+
+    // 生成新的 ID
+    let id = entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+
+    // 创建一个新的扫描记录，只包含这一个书签
+    let entry = HistoryEntry {
+        id,
+        timestamp,
+        entry_type: "scan".to_string(),
+        total: Some(1),
+        checked: Some(1),
+        dead_count: Some(if is_dead { 1 } else { 0 }),
+        elapsed_secs: Some(0),
+        items: Some(vec![ScanItem {
+            name: url.clone(),
+            url: url.clone(),
+            status: message,
+            is_dead,
+            status_code,
+            domain: extract_domain(&url),
+            domain_reachable: None,
+            domain_checked_at: None,
+        }]),
+        deleted_count: None,
+        deleted_items: None,
+        deletion_errors: None,
+    };
+
+    entries.insert(0, entry);
+
+    // 保持历史记录数量限制
+    let config = get_config();
+    if entries.len() > config.max_history_entries {
+        entries.truncate(config.max_history_entries);
+    }
+
+    save_history(&entries);
+
+    Ok(())
+}
+
+/// 在系统默认浏览器中打开 URL
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("打开 URL 失败: {}", e))?;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(&["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("打开 URL 失败: {}", e))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("打开 URL 失败: {}", e))?;
+    }
+
+    Ok(())
+}
+
 pub fn run() {
     // 初始化 tracing 日志系统
     tracing_subscriber::fmt()
@@ -937,9 +1181,13 @@ pub fn run() {
             get_scan_history_detail,
             get_scanned_urls,
             get_aggregated_bookmarks,
+            get_domain_aggregations,
             close_popup,
             clear_scan_history,
             delete_bookmarks,
+            open_url,
+            diagnose_link,
+            update_bookmark_result,
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 桌面应用失败");

@@ -37,6 +37,22 @@
       </div>
     </div>
 
+    <!-- 链接诊断工具 -->
+    <div class="card">
+      <h2>🔬 链接诊断工具</h2>
+      <p class="help-text" style="margin-bottom: 12px; color: var(--color-text-secondary); font-size: var(--text-sm);">
+        检测特定链接为何被判定为失效，查看详细的检测过程
+      </p>
+      <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+        <input type="text" id="diagnose-url" placeholder="输入要诊断的链接 (如: http://example.com/page)"
+               style="flex: 1; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md);">
+        <button id="diagnose-btn" class="btn-primary">诊断</button>
+      </div>
+      <pre id="diagnose-result" style="background: var(--color-bg-base); padding: 12px; border-radius: var(--radius-md);
+                                       max-height: 300px; overflow-y: auto; font-size: 12px; display: none;
+                                       white-space: pre-wrap; word-wrap: break-word;"></pre>
+    </div>
+
     <!-- 扫描控制 -->
     <div class="card">
       <h2>扫描控制</h2>
@@ -54,8 +70,14 @@
       <div id="warn-text" class="warn-text" style="display:none"></div>
     </div>
 
+    <!-- 视图切换 Tab -->
+    <div class="tabs">
+      <button class="tab active" data-view="bookmarks" id="tab-bookmarks">书签列表</button>
+      <button class="tab" data-view="domains" id="tab-domains">按域名查看</button>
+    </div>
+
     <!-- 书签列表（聚合视图，默认显示） -->
-    <div class="card" id="list-card">
+    <div class="card view-content" id="list-card" data-view="bookmarks">
       <div id="list-header-default" class="card-header">
         <h2 id="list-title">书签列表</h2>
         <button id="delete-selected-btn" class="small" style="background:#e94560;display:none">
@@ -89,6 +111,39 @@
       <div id="list-area">
         <div class="empty-state">加载中...</div>
       </div>
+    </div>
+
+    <!-- 域名视图 -->
+    <div class="card view-content" id="domains-card" data-view="domains" style="display:none;">
+      <div class="card-header">
+        <h2>按域名查看</h2>
+        <div class="status-legend">
+          <span class="legend-item">
+            <span class="legend-dot alive"></span>
+            链接正常 = 可以访问 (HTTP 200-399)
+          </span>
+          <span class="legend-item">
+            <span class="legend-dot dead"></span>
+            链接失效 = 无法访问 (404/超时等)
+          </span>
+        </div>
+        <div class="domains-controls">
+          <input type="text" id="domain-search" placeholder="🔍 搜索域名..." class="domain-search-input">
+          <select id="domain-sort" class="domain-sort-select">
+            <option value="dead_desc">失效链接数 ↓</option>
+            <option value="dead_asc">失效链接数 ↑</option>
+            <option value="total_desc">总链接数 ↓</option>
+            <option value="total_asc">总链接数 ↑</option>
+            <option value="name_asc">域名 A-Z</option>
+            <option value="name_desc">域名 Z-A</option>
+          </select>
+        </div>
+      </div>
+      <div id="domains-stats" class="domains-stats"></div>
+      <div id="domains-container">
+        <div class="empty-state">加载中...</div>
+      </div>
+      <div id="domains-pagination" class="domains-pagination"></div>
     </div>
 
     <!-- 历史记录 -->
@@ -164,10 +219,15 @@
       return div.innerHTML;
     }
 
-    // 打开域名首页
-    function openDomain(domain) {
+    // 打开域名首页（使用系统默认浏览器）
+    async function openDomain(domain) {
       if (!domain) return;
-      window.open(`https://${domain}/`, '_blank');
+      try {
+        await invoke('open_url', { url: `https://${domain}/` });
+      } catch (err) {
+        console.error('打开链接失败:', err);
+        alert(`打开链接失败: ${err}`);
+      }
     }
 
     // ── i18n: UI Text Rendering ──
@@ -635,6 +695,211 @@
       renderHistory();
     });
 
+    // ── 域名聚合视图 ──
+    // 域名视图状态
+    let allDomains = [];
+    let currentDomainPage = 1;
+    const DOMAINS_PER_PAGE = 20;
+
+    async function renderDomainsView() {
+      const container = document.getElementById('domains-container');
+      const statsContainer = document.getElementById('domains-stats');
+
+      try {
+        // 获取数据（如果还没有加载）
+        if (allDomains.length === 0) {
+          allDomains = await invoke('get_domain_aggregations');
+        }
+
+        if (!allDomains || allDomains.length === 0) {
+          container.innerHTML = '<div class="empty-state">暂无域名数据</div>';
+          statsContainer.innerHTML = '';
+          return;
+        }
+
+        // 应用搜索和排序
+        const searchTerm = document.getElementById('domain-search')?.value.toLowerCase() || '';
+        const sortBy = document.getElementById('domain-sort')?.value || 'dead_desc';
+
+        let filtered = allDomains.filter(agg =>
+          agg.domain.toLowerCase().includes(searchTerm)
+        );
+
+        // 排序
+        filtered.sort((a, b) => {
+          switch (sortBy) {
+            case 'dead_desc': return b.dead_count - a.dead_count;
+            case 'dead_asc': return a.dead_count - b.dead_count;
+            case 'total_desc': return b.total_bookmarks - a.total_bookmarks;
+            case 'total_asc': return a.total_bookmarks - b.total_bookmarks;
+            case 'name_asc': return a.domain.localeCompare(b.domain);
+            case 'name_desc': return b.domain.localeCompare(a.domain);
+            default: return 0;
+          }
+        });
+
+        // 统计信息
+        const totalDomains = filtered.length;
+        const totalBookmarks = filtered.reduce((sum, agg) => sum + agg.total_bookmarks, 0);
+        const totalDead = filtered.reduce((sum, agg) => sum + agg.dead_count, 0);
+        const totalAlive = totalBookmarks - totalDead;
+        statsContainer.innerHTML = `
+          <span class="stat-item">📊 ${totalDomains} 个域名</span>
+          <span class="stat-item">📑 ${totalBookmarks} 个书签链接</span>
+          <span class="stat-item alive">✅ ${totalAlive} 个正常</span>
+          <span class="stat-item dead">❌ ${totalDead} 个失效</span>
+        `;
+
+        // 分页
+        const totalPages = Math.ceil(filtered.length / DOMAINS_PER_PAGE);
+        currentDomainPage = Math.min(currentDomainPage, totalPages || 1);
+        const startIdx = (currentDomainPage - 1) * DOMAINS_PER_PAGE;
+        const endIdx = Math.min(startIdx + DOMAINS_PER_PAGE, filtered.length);
+        const paginated = filtered.slice(startIdx, endIdx);
+
+        // 渲染域名卡片
+        let html = '';
+        paginated.forEach(agg => {
+          const healthIcon = agg.domain_reachable === true ? '🟢' :
+                            agg.domain_reachable === false ? '🔴' : '';
+
+          html += `
+            <div class="domain-card">
+              <div class="domain-header" onclick="toggleDomainDetail('${escapeHtml(agg.domain)}')">
+                <div class="domain-name">
+                  ${escapeHtml(agg.domain)} ${healthIcon}
+                </div>
+                <div class="domain-stats">
+                  <span class="stat alive">✅ ${agg.alive_count} 个链接正常</span>
+                  <span class="stat dead">❌ ${agg.dead_count} 个链接失效</span>
+                </div>
+              </div>
+
+              <div id="domain-detail-${escapeHtml(agg.domain).replace(/\./g, '-')}" class="domain-bookmarks" style="display:none;">
+                <table class="domain-table">
+                  <thead><tr>
+                    <th>名称</th>
+                    <th>URL</th>
+                    <th>状态</th>
+                  </tr></thead>
+                  <tbody>`;
+
+          agg.bookmarks.forEach(b => {
+            const statusClass = b.is_dead ? 'dead' : 'alive';
+            const statusText = b.is_dead ? '❌ 失效' : '✅ 有效';
+
+            html += `
+              <tr class="bookmark-row ${statusClass}">
+                <td class="name-cell">${escapeHtml(b.name)}</td>
+                <td class="url-cell" title="${escapeHtml(b.url)}">${escapeHtml(b.url.substring(0, 60))}...</td>
+                <td class="status-cell">${statusText}</td>
+              </tr>`;
+          });
+
+          html += `
+                  </tbody>
+                </table>
+
+                <div class="domain-actions">
+                  <button onclick="openDomain('${escapeHtml(agg.domain)}')">
+                    🌐 访问域名首页
+                  </button>
+                  <button onclick="deleteDeadBookmarksForDomain('${escapeHtml(agg.domain)}')"
+                          ${agg.dead_count === 0 ? 'disabled' : ''}
+                          style="background: var(--color-error);">
+                    🗑️ 删除该域名所有失效书签 (${agg.dead_count})
+                  </button>
+                </div>
+              </div>
+            </div>`;
+        });
+
+        container.innerHTML = html || '<div class="empty-state">没有匹配的域名</div>';
+
+        // 渲染分页控件
+        renderDomainPagination(totalPages, filtered.length, startIdx, endIdx);
+
+      } catch (err) {
+        container.innerHTML = `<div class="error-state">❌ 加载失败: ${err}</div>`;
+      }
+    }
+
+    function renderDomainPagination(totalPages, totalItems, startIdx, endIdx) {
+      const paginationContainer = document.getElementById('domains-pagination');
+
+      if (totalPages <= 1) {
+        paginationContainer.innerHTML = '';
+        return;
+      }
+
+      let html = '<div class="pagination-info">显示 ' + (startIdx + 1) + '-' + endIdx + ' / 共 ' + totalItems + ' 个</div>';
+      html += '<div class="pagination-buttons">';
+
+      if (currentDomainPage > 1) {
+        html += '<button onclick="changeDomainPage(' + (currentDomainPage - 1) + ')">← 上一页</button>';
+      }
+
+      html += '<span class="page-number">第 ' + currentDomainPage + ' / ' + totalPages + ' 页</span>';
+
+      if (currentDomainPage < totalPages) {
+        html += '<button onclick="changeDomainPage(' + (currentDomainPage + 1) + ')">下一页 →</button>';
+      }
+
+      html += '</div>';
+      paginationContainer.innerHTML = html;
+    }
+
+    function changeDomainPage(page) {
+      currentDomainPage = page;
+      renderDomainsView();
+    }
+
+    // 重新加载域名数据
+    async function reloadDomainsView() {
+      allDomains = [];
+      currentDomainPage = 1;
+      await renderDomainsView();
+    }
+
+    function toggleDomainDetail(domain) {
+      const detailId = 'domain-detail-' + domain.replace(/\./g, '-');
+      const detail = document.getElementById(detailId);
+      if (detail) {
+        detail.style.display = detail.style.display === 'none' ? 'block' : 'none';
+      }
+    }
+
+    async function deleteDeadBookmarksForDomain(domain) {
+      try {
+        // 使用当前缓存的数据查找
+        const agg = allDomains.find(a => a.domain === domain);
+
+        if (!agg) return;
+
+        const deadUrls = agg.bookmarks
+          .filter(b => b.is_dead)
+          .map(b => b.url);
+
+        if (deadUrls.length === 0) return;
+
+        if (!confirm(`确定要删除 ${domain} 下的 ${deadUrls.length} 个失效书签吗？`)) {
+          return;
+        }
+
+        await invoke('delete_bookmarks', { urls: deadUrls });
+
+        // 重新加载域名视图
+        await reloadDomainsView();
+
+        // 同时刷新书签列表
+        allBookmarks = await invoke('get_aggregated_bookmarks');
+        renderBookmarkList();
+
+      } catch (err) {
+        alert(`删除失败: ${err}`);
+      }
+    }
+
     // ── 扫描历史 ──
     let historyData = [];
     let historyPagination = new Pagination({
@@ -1058,7 +1323,143 @@
       }
     });
 
+    // ── Tab 切换 ──
+    const tabs = document.querySelectorAll('.tab');
+    const viewContents = document.querySelectorAll('.view-content');
+
+    function switchTab(viewName) {
+      // 更新 tab 激活状态
+      tabs.forEach(tab => {
+        if (tab.dataset.view === viewName) {
+          tab.classList.add('active');
+        } else {
+          tab.classList.remove('active');
+        }
+      });
+
+      // 显示对应视图
+      viewContents.forEach(content => {
+        if (content.dataset.view === viewName) {
+          content.style.display = 'block';
+        } else {
+          content.style.display = 'none';
+        }
+      });
+
+      // 加载域名视图数据
+      if (viewName === 'domains') {
+        renderDomainsView();
+      }
+    }
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => switchTab(tab.dataset.view));
+    });
+
+    // 域名视图控件事件监听
+    const domainSearch = document.getElementById('domain-search');
+    const domainSort = document.getElementById('domain-sort');
+
+    if (domainSearch) {
+      domainSearch.addEventListener('input', () => {
+        currentDomainPage = 1;
+        renderDomainsView();
+      });
+    }
+
+    if (domainSort) {
+      domainSort.addEventListener('change', () => {
+        currentDomainPage = 1;
+        renderDomainsView();
+      });
+    }
+
     // ── 事件绑定 ──
+    // 诊断工具
+    const diagnoseBtn = document.getElementById('diagnose-btn');
+    const diagnoseUrl = document.getElementById('diagnose-url');
+    const diagnoseResult = document.getElementById('diagnose-result');
+    let lastDiagnoseResult = null;
+
+    diagnoseBtn.addEventListener('click', async () => {
+      const url = diagnoseUrl.value.trim();
+      if (!url) {
+        alert('请输入要诊断的链接');
+        return;
+      }
+
+      diagnoseBtn.disabled = true;
+      diagnoseBtn.textContent = '诊断中...';
+      diagnoseResult.style.display = 'block';
+      diagnoseResult.textContent = '正在检测，请稍候...\n';
+
+      try {
+        const result = await invoke('diagnose_link', { url });
+        lastDiagnoseResult = { url, ...result };
+
+        // 显示诊断日志
+        let output = result.log + '\n';
+
+        // 添加更新按钮
+        output += '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+        output += '💡 提示: 点击下方按钮可将此检测结果保存到历史记录\n';
+
+        diagnoseResult.textContent = output;
+
+        // 创建更新按钮
+        const updateBtn = document.createElement('button');
+        updateBtn.textContent = '📝 保存此结果到历史记录';
+        updateBtn.className = 'btn-primary';
+        updateBtn.style.marginTop = '12px';
+        updateBtn.onclick = async () => {
+          try {
+            await invoke('update_bookmark_result', {
+              url: lastDiagnoseResult.url,
+              isDead: lastDiagnoseResult.is_dead,
+              statusCode: lastDiagnoseResult.status_code,
+              message: lastDiagnoseResult.message,
+            });
+
+            alert('✅ 已保存到历史记录！\n\n请切换到"书签列表"标签查看更新后的结果。');
+
+            // 刷新书签列表
+            allBookmarks = await invoke('get_aggregated_bookmarks');
+            renderBookmarkList();
+
+            // 刷新域名视图
+            allDomains = [];
+            if (document.querySelector('.tab[data-view="domains"]').classList.contains('active')) {
+              await renderDomainsView();
+            }
+          } catch (err) {
+            alert(`保存失败: ${err}`);
+          }
+        };
+
+        // 将按钮插入到结果区域后面
+        diagnoseResult.parentElement.insertBefore(updateBtn, diagnoseResult.nextSibling);
+
+        // 移除之前的更新按钮（如果存在）
+        const oldBtn = diagnoseResult.parentElement.querySelector('button.btn-primary:not(#diagnose-btn)');
+        if (oldBtn && oldBtn !== updateBtn) {
+          oldBtn.remove();
+        }
+
+      } catch (err) {
+        diagnoseResult.textContent = `诊断失败: ${err}`;
+      } finally {
+        diagnoseBtn.disabled = false;
+        diagnoseBtn.textContent = '诊断';
+      }
+    });
+
+    // 支持回车键触发诊断
+    diagnoseUrl.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        diagnoseBtn.click();
+      }
+    });
+
     scanBtn.addEventListener('click', () => checkNetworkQualityAndScan(parseInt(scanCount.value) || 10));
     scanAllBtn.addEventListener('click', async () => {
       try {
